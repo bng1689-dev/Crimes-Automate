@@ -403,6 +403,9 @@ th{border-bottom:1px solid rgba(0,229,255,.18)}
     <!-- แจ้งเตือนเมื่อบันทึกผลลงไฟล์ไม่สำเร็จ / บันทึกไปไฟล์สำรอง -->
     <div id="saveAlert" class="hidden"></div>
 
+    <!-- แจ้งเตือนมีเวอร์ชันใหม่ (ตรวจอัตโนมัติตอนเปิดแอป — กดอัปเดตเอง) -->
+    <div id="updateNotify" class="hidden"></div>
+
     <!-- DASHBOARD + REPORTS merged -->
     <section class="view" id="view-dashboard">
       <header class="vh">
@@ -555,9 +558,10 @@ th{border-bottom:1px solid rgba(0,229,255,.18)}
 
           <div class="manual-sec">
             <h3>🔄 11. อัปเดตโปรแกรม</h3>
-            <p>ดูเวอร์ชันปัจจุบันได้ที่มุมล่างซ้าย และที่ <b>ตั้งค่า → 🔄 อัปเดตโปรแกรม</b> (กด "ตรวจสอบอัปเดต" ได้ถ้าผู้ดูแลตั้ง URL ไว้)</p>
-            <p><b>วิธีอัปเดต:</b> เมื่อได้รับไฟล์ <span class="kbd">CRIMES_AUTO_update_vX.zip</span> (ไฟล์เล็ก) → แตกไฟล์ → ดับเบิลคลิก <b>อัปเดต.bat</b></p>
-            <div class="manual-tip">ตัวอัปเดตจะปิดโปรแกรมที่รันอยู่ → สำรองฐานข้อมูล → แทนที่เฉพาะโค้ด โดย <b>เก็บบัญชี/ประวัติ/การตั้งค่าเดิมไว้ครบ</b> จากนั้นเปิดโปรแกรมใหม่ได้เลย</div>
+            <p>ดูเวอร์ชันปัจจุบันได้ที่มุมล่างซ้าย และที่ <b>ตั้งค่า → 🔄 อัปเดตโปรแกรม</b> · เมื่อมีเวอร์ชันใหม่ ระบบจะ <b>เด้งแจ้งเตือนอัตโนมัติตอนเปิดแอป</b></p>
+            <p><b>วิธีที่ 1 (ง่ายสุด — ออนไลน์):</b> กดปุ่ม <b>"⬇ อัปเดตเดี๋ยวนี้"</b> ที่แถบแจ้งเตือน หรือที่หน้าตั้งค่า → ระบบดาวน์โหลดและติดตั้งให้อัตโนมัติ แล้วปิด-เปิดโปรแกรมใหม่</p>
+            <p><b>วิธีที่ 2 (ออฟไลน์):</b> รับไฟล์ <span class="kbd">CRIMES_AUTO_update_vX.zip</span> → แตกไฟล์ → ดับเบิลคลิก <b>อัปเดต.bat</b></p>
+            <div class="manual-tip">ทั้งสองวิธี <b>เก็บบัญชี/ประวัติ/การตั้งค่าเดิมไว้ครบ</b> (แทนที่เฉพาะโค้ด) · ผู้ดูแลตั้ง URL ตรวจสอบอัปเดตได้ที่หน้าตั้งค่า</div>
           </div>
 
         </div>
@@ -823,6 +827,7 @@ th{border-bottom:1px solid rgba(0,229,255,.18)}
         <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
           <span>เวอร์ชันปัจจุบัน: <b id="curVersion">—</b></span>
           <button class="btn-ghost btn-sm" id="btnCheckUpdate">ตรวจสอบอัปเดต</button>
+          <button class="btn-primary btn-sm hidden" id="btnDoUpdate" style="width:auto;margin:0;padding:6px 16px">⬇ อัปเดตเดี๋ยวนี้ (ออนไลน์)</button>
           <span id="updateMsg" class="hint" style="margin:0"></span>
         </div>
         <label class="set-row admin-only hidden" style="margin-top:14px">URL ตรวจสอบอัปเดต (Super Admin — ชี้ไปยังไฟล์ manifest .json)
@@ -1308,13 +1313,38 @@ $("#btnCheckUpdate").onclick = async()=>{
       : "ยังไม่ได้ตั้ง URL ตรวจสอบอัปเดต (Super Admin ตั้งได้ด้านล่าง)";
     return;
   }
+  if($("#btnDoUpdate")) $("#btnDoUpdate").classList.toggle("hidden", !v.update_available);
   if(v.update_available){
-    const link = v.download_url ? ` — <a class="link" href="${esc(v.download_url)}" target="_blank">ดาวน์โหลด v${esc(v.latest)}</a>` : "";
-    $("#updateMsg").innerHTML = `🎉 มีเวอร์ชันใหม่ <b>v${esc(v.latest)}</b>${link}`+(v.notes?`<div class="muted" style="font-size:12px">${esc(v.notes)}</div>`:"");
+    const link = v.download_url ? ` — <a class="link" href="${esc(v.download_url)}" target="_blank">ดาวน์โหลดเอง</a>` : "";
+    $("#updateMsg").innerHTML = `🎉 มีเวอร์ชันใหม่ <b>v${esc(v.latest)}</b> — กด "อัปเดตเดี๋ยวนี้"${link}`+(v.notes?`<div class="muted" style="font-size:12px">${esc(v.notes)}</div>`:"");
   } else {
     $("#updateMsg").textContent = "✓ ใช้เวอร์ชันล่าสุดอยู่แล้ว (v"+(v.version||"")+")";
   }
 };
+
+/* ---------- อัปเดตออนไลน์ในตัว (ดาวน์โหลด+ติดตั้งเอง) ---------- */
+let _updating = false;
+async function doOnlineUpdate(){
+  if(_updating) return;
+  if(!confirm("อัปเดตโปรแกรมออนไลน์เดี๋ยวนี้?\n\nระบบจะดาวน์โหลดและติดตั้งเวอร์ชันใหม่ให้อัตโนมัติ\n(บัญชี/ประวัติ/การตั้งค่าเดิมอยู่ครบ)\n\nเสร็จแล้วให้ปิดโปรแกรมแล้วเปิดใหม่")) return;
+  _updating = true;
+  const btns = [$("#btnDoUpdate"), $("#unUpdate")].filter(Boolean);
+  btns.forEach(b=>b.disabled=true);
+  if($("#updateMsg")) $("#updateMsg").textContent = "⏳ กำลังดาวน์โหลดและติดตั้งอัปเดต...";
+  const r = await api("/api/update/apply",{method:"POST"});
+  _updating = false;
+  btns.forEach(b=>b.disabled=false);
+  if(!r || r.error){
+    const m = "✕ "+((r&&r.error)||"อัปเดตไม่สำเร็จ");
+    if($("#updateMsg")) $("#updateMsg").textContent = m;
+    alert(m);
+    return;
+  }
+  if($("#updateMsg")) $("#updateMsg").textContent = `✓ อัปเดตเป็น v${r.version} แล้ว`;
+  alert(`✓ อัปเดตเป็นเวอร์ชัน ${r.version} สำเร็จ!\n\nกรุณาปิดโปรแกรมแล้วเปิดใหม่ เพื่อใช้เวอร์ชันใหม่`);
+  const un = $("#updateNotify"); if(un) un.classList.add("hidden");
+}
+if($("#btnDoUpdate")) $("#btnDoUpdate").onclick = doOnlineUpdate;
 $("#btnChangePw").onclick = async()=>{
   const r = await api("/api/password",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({current:$("#pwCur").value,new:$("#pwNew").value})});
@@ -1688,9 +1718,27 @@ function drawDonut(el, segs){
     <div class="legend" style="flex:1">${legend}</div></div>`;
 }
 
+/* ---------- แจ้งเตือนมีเวอร์ชันใหม่อัตโนมัติ (กดอัปเดตเอง) ---------- */
+async function checkUpdateNotify(){
+  const el = $("#updateNotify"); if(!el) return;
+  let v; try { v = await api("/api/version"); } catch(e){ return; }
+  if(!v || !v.update_available || !v.latest) return;
+  if(localStorage.getItem("crimesDismissUpdate") === v.latest) return;   // เคยปิดแจ้งเตือนเวอร์ชันนี้แล้ว
+  const link = v.download_url ? `<a class="link" href="${esc(v.download_url)}" target="_blank">ดาวน์โหลดเอง</a>` : "";
+  const notes = v.notes ? `<span class="muted" style="flex:1;min-width:120px">${esc(v.notes)}</span>` : `<span style="flex:1"></span>`;
+  el.style.cssText = "background:linear-gradient(135deg,rgba(34,227,154,.14),rgba(0,229,255,.08));border:1px solid rgba(34,227,154,.45);color:#c8ffe6;padding:12px 16px;border-radius:10px;margin-bottom:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13.5px";
+  el.innerHTML = `🎉 <b>มีเวอร์ชันใหม่ v${esc(v.latest)}</b> (ปัจจุบัน v${esc(v.version||"")})${notes}`+
+    `<button class="btn-primary btn-sm" id="unUpdate" style="width:auto;margin:0;padding:6px 14px">⬇ อัปเดตเดี๋ยวนี้</button>${link}`+
+    `<button class="btn-ghost btn-sm" id="unDismiss">ปิด</button>`;
+  el.classList.remove("hidden");
+  const u = $("#unUpdate"); if(u) u.onclick = doOnlineUpdate;
+  const d = $("#unDismiss");
+  if(d) d.onclick = ()=>{ localStorage.setItem("crimesDismissUpdate", v.latest); el.classList.add("hidden"); };
+}
+
 /* ---------- init (auth-controlled) ---------- */
 let __booted=false;
-function bootApp(){ if(__booted) return; __booted=true; loadMe().then(()=>{ loadDashboard(); poll(); }); }
+function bootApp(){ if(__booted) return; __booted=true; loadMe().then(()=>{ loadDashboard(); poll(); checkUpdateNotify(); }); }
 
 
 /* ===== auth screen control (single-page) ===== */

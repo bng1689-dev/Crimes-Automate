@@ -86,6 +86,7 @@ $excludeDirs = @(
     (Join-Path $Root "app\backend\data"),
     (Join-Path $Root "app\backend\uploads"),
     (Join-Path $Root ".claude"),
+    (Join-Path $Root ".git"),
     $BuildDir, $DistDir
 )
 robocopy $Root $Stage /E /XD @excludeDirs "__pycache__" /XF "*.pyc" "build.ps1" /NFL /NDL /NJH /NJS /NP > $null

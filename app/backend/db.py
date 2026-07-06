@@ -1,9 +1,23 @@
 """SQLite storage for CRIMES web app — history + monthly summaries + users + billing."""
 import hashlib
+import re
 import secrets
 import sqlite3
 import threading
 from datetime import datetime
+
+
+def mask_id(nid):
+    """ปิดข้อมูลเลขบัตรประชาชน — แสดงประมาณ 30% (ตัวหน้า) ปิดที่เหลือ ~70% ด้วย X
+    เช่น 3101501909804 -> 3101XXXXXXXXX (13 หลัก แสดง 4 ปิด 9)"""
+    s = str(nid or "").strip()
+    digits = re.sub(r"\D", "", s)
+    if not digits:
+        return s
+    show = max(1, round(len(digits) * 0.3))
+    if show >= len(digits):
+        return digits
+    return digits[:show] + "X" * (len(digits) - show)
 
 from config import DB_PATH  # ฐานข้อมูล SQLite ที่จัดเก็บเอง (กำหนดที่ backend/config.py)
 
@@ -129,6 +143,14 @@ def init_db():
         _maybe_add_column(c, "runs", "user_id", "INTEGER DEFAULT 0")
         _maybe_add_column(c, "users", "rate_per_name", "REAL")
         _maybe_add_column(c, "teams", "rate_per_name", "REAL")
+        # ---- ปิดข้อมูลเลขบัตร: เก็บ hash ไว้นับจำนวน + ปิดบังเลขที่เก็บ (ไม่เก็บเลขเต็ม) ----
+        _maybe_add_column(c, "searches", "id_hash", "TEXT")
+        # แถวเก่าที่ยังไม่ปิดบัง (id_hash ว่าง) → คำนวณ hash จากเลขเต็มเดิม แล้วปิดบังเลขทันที
+        for r in c.execute("SELECT id, national_id FROM searches WHERE id_hash IS NULL").fetchall():
+            full = re.sub(r"\D", "", str(r["national_id"] or ""))
+            h = hashlib.sha256(full.encode()).hexdigest() if full else ""
+            c.execute("UPDATE searches SET id_hash=?, national_id=? WHERE id=?",
+                      (h, mask_id(r["national_id"]), r["id"]))
 
 
 def _maybe_add_column(conn, table, col, typedef):
@@ -585,12 +607,16 @@ def list_file_formats():
 
 def log_search(account, file, row, national_id, outcome, case_count=0, detail="", user_id=0):
     now = datetime.now()
+    # ปิดข้อมูล: เก็บเลขบัตรแบบปิดบัง 70% + เก็บ hash ไว้นับจำนวน (ไม่เก็บเลขเต็มลงฐานข้อมูล)
+    full = re.sub(r"\D", "", str(national_id or ""))
+    id_hash = hashlib.sha256(full.encode()).hexdigest() if full else ""
+    masked = mask_id(national_id)
     with _lock, get_conn() as c:
         c.execute(
-            "INSERT INTO searches(ts,ym,account,file,row,national_id,outcome,case_count,detail,user_id)"
-            " VALUES(?,?,?,?,?,?,?,?,?,?)",
+            "INSERT INTO searches(ts,ym,account,file,row,national_id,outcome,case_count,detail,user_id,id_hash)"
+            " VALUES(?,?,?,?,?,?,?,?,?,?,?)",
             (now.isoformat(timespec="seconds"), now.strftime("%Y-%m"),
-             account, file, row, national_id, outcome, case_count, detail[:500], user_id),
+             account, file, row, masked, outcome, case_count, detail[:500], user_id, id_hash),
         )
 
 
@@ -720,9 +746,11 @@ def overall_stats():
 
 
 def count_searched_ids(file_pattern):
+    # นับจำนวนรายชื่อไม่ซ้ำจาก hash (คงถูกต้องแม้เลขบัตรถูกปิดบัง), สำรองด้วย national_id
     with get_conn() as c:
         r = c.execute(
-            "SELECT COUNT(DISTINCT national_id) n FROM searches WHERE file LIKE ?",
+            "SELECT COUNT(DISTINCT COALESCE(NULLIF(id_hash,''), national_id)) n"
+            " FROM searches WHERE file LIKE ?",
             (f"%{file_pattern}%",),
         ).fetchone()
     return r["n"] if r else 0

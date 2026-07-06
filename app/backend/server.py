@@ -3,9 +3,12 @@
 """
 import json
 import re
+import shutil
 import sys
+import tempfile
 import threading
 import urllib.request
+import zipfile
 from datetime import timedelta
 from functools import wraps
 from pathlib import Path
@@ -701,6 +704,81 @@ def api_version():
         except Exception as e:
             out["error"] = str(e)[:150]
     return jsonify(out)
+
+
+def _apply_update_from_zip(zippath, dest_app):
+    """แตกไฟล์ชุดอัปเดต แล้วก๊อปโฟลเดอร์ app ทับของเดิม (เก็บ data/uploads เดิมไว้)
+    คืนเลขเวอร์ชันใหม่ที่ติดตั้ง"""
+    zippath = Path(zippath)
+    if not zipfile.is_zipfile(zippath):
+        raise ValueError("ไฟล์ที่ดาวน์โหลดไม่ใช่ .zip (ตรวจลิงก์ดาวน์โหลดใน manifest)")
+    exdir = zippath.parent / "ex"
+    with zipfile.ZipFile(zippath) as z:
+        z.extractall(exdir)
+    # หาโฟลเดอร์ app ที่ถูกต้อง (มี VERSION + backend/server.py)
+    app_src = None
+    for cand in exdir.rglob("VERSION"):
+        if (cand.parent / "backend" / "server.py").exists():
+            app_src = cand.parent
+            break
+    if not app_src:
+        raise ValueError("ไม่พบโฟลเดอร์ app ที่ถูกต้องในชุดอัปเดต")
+    dest_app = Path(dest_app)
+    for item in sorted(app_src.rglob("*")):
+        rel = item.relative_to(app_src)
+        parts = rel.parts
+        if "__pycache__" in parts:
+            continue
+        # เก็บข้อมูลเดิมของเครื่อง (บัญชี/ประวัติ/ไฟล์อัปโหลด)
+        if len(parts) >= 2 and parts[0] == "backend" and parts[1] in ("data", "uploads"):
+            continue
+        target = dest_app / rel
+        if item.is_dir():
+            target.mkdir(parents=True, exist_ok=True)
+        else:
+            target.parent.mkdir(parents=True, exist_ok=True)
+            shutil.copy2(item, target)
+    return (app_src / "VERSION").read_text(encoding="utf-8").strip()
+
+
+@app.route("/api/update/apply", methods=["POST"])
+@login_required
+def api_update_apply():
+    """อัปเดตออนไลน์ในตัว: ดาวน์โหลดชุดอัปเดตจาก manifest แล้วติดตั้งทับ (เก็บข้อมูลเดิม)
+    ต้องปิด-เปิดโปรแกรมใหม่หลังอัปเดตเพื่อโหลดโค้ดใหม่
+    """
+    if manager.is_busy():
+        return jsonify({"error": "มีงานค้นกำลังทำงานอยู่ — โปรดหยุดก่อนอัปเดต"}), 409
+    cfg = auth.load_config()
+    url = (cfg.get("update_url") or "").strip()
+    if not url:
+        return jsonify({"error": "ยังไม่ได้ตั้ง URL ตรวจสอบอัปเดต (ตั้งได้ที่หน้าตั้งค่า)"}), 400
+    # ดึง manifest ล่าสุด
+    try:
+        req = urllib.request.Request(url, headers={"User-Agent": "CRIMES-AUTO-Updater"})
+        with urllib.request.urlopen(req, timeout=10) as r:
+            manifest = json.loads(r.read().decode("utf-8"))
+    except Exception as e:
+        return jsonify({"error": f"ตรวจสอบอัปเดตออนไลน์ไม่ได้: {str(e)[:120]}"}), 502
+    latest = str(manifest.get("version", "")).strip()
+    dl = str(manifest.get("url", "")).strip()
+    if not latest or not _version_gt(latest, config.APP_VERSION):
+        return jsonify({"error": "ใช้เวอร์ชันล่าสุดอยู่แล้ว"}), 400
+    if not dl:
+        return jsonify({"error": "manifest ไม่มีลิงก์ดาวน์โหลด (ช่อง url)"}), 400
+    # ดาวน์โหลด + ติดตั้ง
+    tmpdir = Path(tempfile.mkdtemp(prefix="crimes_upd_"))
+    try:
+        zp = tmpdir / "update.zip"
+        req = urllib.request.Request(dl, headers={"User-Agent": "CRIMES-AUTO-Updater"})
+        with urllib.request.urlopen(req, timeout=90) as r, open(zp, "wb") as f:
+            shutil.copyfileobj(r, f)
+        new_ver = _apply_update_from_zip(zp, config.PROJECT_DIR)
+    except Exception as e:
+        return jsonify({"error": f"อัปเดตไม่สำเร็จ: {str(e)[:180]}"}), 500
+    finally:
+        shutil.rmtree(tmpdir, ignore_errors=True)
+    return jsonify({"ok": True, "version": new_ver})
 
 
 # ---------------- API: user/session info ----------------
