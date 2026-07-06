@@ -1,0 +1,470 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRIMES Auto — แดชบอร์ด</title>
+<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+</head>
+<body>
+<div class="app">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-label="CRIMES AUTO">
+          <defs><linearGradient id="lgSide" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
+          <path d="M16 1.5l12.5 4.6v8.4c0 7.7-5.2 13.7-12.5 16.5C8.7 28.2 3.5 22.2 3.5 14.5V6.1z" fill="url(#lgSide)"/>
+          <circle cx="13.7" cy="13.7" r="5" fill="none" stroke="#08141f" stroke-width="2.3"/>
+          <line x1="17.6" y1="17.6" x2="22.6" y2="22.6" stroke="#08141f" stroke-width="2.8" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">CRIMES AUTO</div>
+        <div class="brand-sub">ระบบค้นประวัติอัตโนมัติ</div>
+      </div>
+    </div>
+    <nav class="nav">
+      <button class="nav-item active" data-view="dashboard"><span class="ic">▣</span> แดชบอร์ด</button>
+      <button class="nav-item" data-view="run"><span class="ic">▶</span> อัปโหลด &amp; ค้นหา</button>
+      <button class="nav-item" data-view="history"><span class="ic">≡</span> ประวัติ</button>
+      <button class="nav-item nav-admin hidden" data-view="members"><span class="ic">👥</span> สมาชิก</button>
+      <button class="nav-item nav-admin hidden" data-view="billing"><span class="ic">฿</span> การเงิน</button>
+      <button class="nav-item" data-view="settings"><span class="ic">⚙</span> ตั้งค่า</button>
+    </nav>
+    <div class="side-foot">
+      <div class="acct" id="sideAccount">—</div>
+      <div class="acct" id="sideRole" style="font-size:11px;margin-bottom:6px"></div>
+      <a class="logout" href="{{ url_for('logout') }}">ออกจากระบบ</a>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <!-- live run banner -->
+    <div id="runBanner" class="run-banner hidden">
+      <div class="rb-left">
+        <div class="rb-dot"></div>
+        <div>
+          <div class="rb-title" id="rbState">กำลังทำงาน</div>
+          <div class="rb-msg" id="rbMsg"></div>
+        </div>
+      </div>
+      <div class="rb-right">
+        <div class="rb-prog"><div class="rb-bar" id="rbBar"></div></div>
+        <div class="rb-num" id="rbNum">0/0</div>
+        <button class="btn-ghost" id="btnConfirmLogin">เริ่มค้นหา</button>
+        <button class="btn-danger" id="btnStop">หยุด</button>
+      </div>
+    </div>
+
+    <!-- DASHBOARD + REPORTS merged -->
+    <section class="view" id="view-dashboard">
+      <header class="vh">
+        <h1>แดชบอร์ด</h1>
+        <div style="display:flex;align-items:center;gap:12px">
+          <select id="monthSel" class="field-sm"></select>
+          <button class="btn-ghost btn-sm" id="btnManual">📖 คู่มือการใช้งาน</button>
+          <button class="btn-danger btn-sm" id="btnClearSearches">🧹 ล้างข้อมูลการค้น</button>
+          <div class="vh-sub" id="todayStr"></div>
+        </div>
+      </header>
+
+      <!-- monthly reports on top -->
+      <div class="tiles">
+        <div class="tile"><div class="tile-ic blue">Σ</div><div><div class="tile-n" id="rTotal">0</div><div class="tile-l">ค้นทั้งหมด</div></div></div>
+        <div class="tile"><div class="tile-ic green">✓</div><div><div class="tile-n" id="rFound">0</div><div class="tile-l">พบคดี</div></div></div>
+        <div class="tile"><div class="tile-ic amber">⚖</div><div><div class="tile-n" id="rCases">0</div><div class="tile-l">จำนวนคดีรวม</div></div></div>
+        <div class="tile"><div class="tile-ic gray">–</div><div><div class="tile-n" id="rNone">0</div><div class="tile-l">ไม่พบคดี</div></div></div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h">แยกตามประเภทผล</div>
+          <div id="chartType" class="chart"></div>
+        </div>
+        <div class="card">
+          <div class="card-h">แยกตามบัญชี CRIMES ผู้ค้น</div>
+          <div id="acctTable" class="tablewrap"></div>
+        </div>
+      </div>
+
+      <!-- my billing (สมาชิกเห็นเฉพาะของตัวเอง + ทีมตัวเอง) -->
+      <div class="card" id="myBillingCard" style="margin-bottom:18px">
+        <div class="card-h">การเงินของฉัน</div>
+        <div id="myBilling"></div>
+      </div>
+
+      <!-- daily chart + activity -->
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h">ยอดค้นรายวัน</div>
+          <div id="chartDaily" class="chart"></div>
+        </div>
+        <div class="card">
+          <div class="card-h">กิจกรรมล่าสุด</div>
+          <div id="activity" class="activity"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- คู่มือการใช้งาน -->
+    <div id="manualModal" class="modal-overlay manual-overlay hidden">
+      <div class="modal-box">
+        <div class="manual-head">
+          <h2>📖 คู่มือการใช้งาน CRIMES AUTO</h2>
+          <button class="btn-ghost btn-sm" id="btnManualClose">✕ ปิด</button>
+        </div>
+        <div class="manual-body manual">
+
+          <div class="manual-sec">
+            <h3>🔐 1. เปิดโปรแกรม &amp; เข้าสู่ระบบ</h3>
+            <p><b>แบบโปรแกรมเดสก์ท็อป:</b> ดับเบิลคลิกไอคอน <span class="kbd">CRIMES AUTO</span> บนเดสก์ท็อป โปรแกรมจะเปิดเป็นหน้าต่างของตัวเอง</p>
+            <p><b>แบบเว็บ:</b> เปิดเบราว์เซอร์ไปที่ <span class="kbd">http://127.0.0.1:8770</span></p>
+            <p>ครั้งแรกสุดของเครื่องจะให้สร้าง <b>บัญชี Super Admin</b> (ผู้ดูแล) ก่อน 1 บัญชี จากนั้นเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน</p>
+          </div>
+
+          <div class="manual-sec">
+            <h3>🔎 2. ค้นหาอัตโนมัติ (ฟีเจอร์หลัก)</h3>
+            <p>ไปที่เมนู <b>"อัปโหลด &amp; ค้นหา"</b> แล้วทำตามขั้นตอน:</p>
+            <ol>
+              <li><b>ขั้นที่ 1:</b> ระบุคอลัมน์เลขบัตรประชาชนในไฟล์ Excel (เช่น <span class="kbd">B</span>) → กดถัดไป</li>
+              <li><b>ขั้นที่ 2:</b> ระบุคอลัมน์ที่จะเขียนผลคดี (เช่น <span class="kbd">F</span>), แถวเริ่ม–แถวจบ, ติ๊ก "ไม่ใส่ปี" ถ้าต้องการ → กดถัดไป</li>
+              <li><b>ขั้นที่ 3:</b> ลากไฟล์ <span class="kbd">.xlsx</span> มาวาง หรือกดเลือกไฟล์</li>
+              <li>กด <b>"▶ เริ่มค้นหา"</b> → ระบบจะเปิด Chrome ขึ้นมา</li>
+              <li>ครั้งแรกให้ <b>ล็อกอินเว็บ CRIMES เอง</b> ในหน้าต่าง Chrome แล้วกด <b>"เริ่มค้นหา"</b> ที่แถบสถานะด้านบน</li>
+              <li>ระบบค้นทีละเลขบัตรอัตโนมัติ เขียนผลคดีกลับลง Excel (ระบายสี เหลือง=พบ / แดง=เลขบัตรผิด)</li>
+              <li>เสร็จแล้วกดปุ่ม <b>Download</b> (สีเขียว) เพื่อดึงไฟล์ผลกลับ</li>
+            </ol>
+            <div class="manual-note">⚠ การค้นอัตโนมัติทำงานที่ฝั่งโปรแกรม (เปิด Chrome จริงเพื่อค้นเว็บ CRIMES) — ต้องเปิดโปรแกรมจากไอคอนเดสก์ท็อป หรือ URL ของเซิร์ฟเวอร์เท่านั้น (ห้ามดับเบิลคลิกไฟล์ HTML ตรงๆ)</div>
+          </div>
+
+          <div class="manual-sec">
+            <h3>📊 3. แดชบอร์ด</h3>
+            <p>สรุปผลรายเดือน: จำนวนค้นทั้งหมด, พบคดี, จำนวนคดีรวม, ไม่พบ พร้อมกราฟแยกประเภท/รายวัน และกิจกรรมล่าสุด</p>
+            <p>เลือกเดือนที่มุมขวาบนเพื่อดูย้อนหลัง · การ์ด <b>"การเงินของฉัน"</b> แสดงยอดค้น/ยอดเงินของคุณและทีมที่สังกัด</p>
+          </div>
+
+          <div class="manual-sec">
+            <h3>🗂 4. ประวัติการค้น</h3>
+            <p>ดูรายการค้นทั้งหมด: เวลา, บัญชี, ไฟล์, เลขบัตร, ผล และรายละเอียดคดี</p>
+          </div>
+
+          <div class="manual-sec">
+            <h3>👥 5. จัดการสมาชิก <span class="kbd">Super Admin</span></h3>
+            <ul>
+              <li><b>เพิ่ม/แก้ไข</b> สมาชิก: ชื่อผู้ใช้, ชื่อที่แสดง, รหัสผ่าน, สิทธิ์ (Member/Super Admin)</li>
+              <li><b>อัตราเฉพาะคน:</b> ตั้งค่าบริการต่อชื่อเฉพาะของคนนั้น (เว้นว่าง = ใช้อัตราทั่วไป)</li>
+              <li><b>เปิด/ปิดใช้งาน</b> หรือ <b>ลบ</b> สมาชิกถาวร (ลบ Super Admin คนสุดท้ายไม่ได้)</li>
+            </ul>
+          </div>
+
+          <div class="manual-sec">
+            <h3>💰 6. การเงิน <span class="kbd">Super Admin</span></h3>
+            <ul>
+              <li><b>ตั้งอัตราค่าบริการ</b> ต่อ 1 รายชื่อ (บาท)</li>
+              <li><b>สรุปรายสมาชิก:</b> จำนวนค้น × อัตรา = ยอดเงิน (คิดเรียลไทม์ทั้งเดือน)</li>
+              <li><b>แก้ไขยอด</b> (ปุ่ม ✎): แก้จำนวนค้น/ยอดเงินของแต่ละคนได้ — ต้องใส่ <b>รหัสยืนยัน</b></li>
+              <li><b>จัดกลุ่มทีม:</b> สร้างทีม เลือกสมาชิก → ระบบรวมยอดทั้งทีมแล้ว <b>หารเท่ากัน</b> ทุกคน (ตั้งอัตราเฉพาะทีมได้)</li>
+            </ul>
+            <p class="manual-tip" style="margin-top:8px">ลำดับอัตราที่ใช้: <b>เฉพาะคน → เฉพาะทีม → ทั่วไป</b></p>
+          </div>
+
+          <div class="manual-sec">
+            <h3>🧹 7. ล้างข้อมูล</h3>
+            <ul>
+              <li><b>ล้างแต่ละหน้า</b> (ปุ่ม 🧹 ที่แดชบอร์ด/ประวัติ) — ทำเองได้ ไม่ต้องรหัส<br>· สมาชิก: ลบเฉพาะข้อมูลการค้นของตัวเอง · Super Admin: ลบทั้งระบบ</li>
+              <li><b>ล้างทั้งหมด</b> (หน้าตั้งค่า) — ลบประวัติ + คิว + ไฟล์อัปโหลดทั้งระบบ · <b>ต้องใส่รหัสยืนยัน</b></li>
+            </ul>
+            <div class="manual-note">การล้างข้อมูลลบถาวร กู้คืนไม่ได้ — ตรวจให้แน่ใจก่อนยืนยัน</div>
+          </div>
+
+          <div class="manual-sec">
+            <h3>🔒 8. รหัสยืนยัน</h3>
+            <p>Super Admin ตั้งรหัสได้ที่ <b>ตั้งค่า → 🔒 รหัสยืนยัน</b> · รหัสนี้ใช้ยืนยันเวลา <b>ล้างข้อมูลทั้งหมด</b> และ <b>แก้ไขจำนวน/ยอดเงิน</b> — ใครมีรหัสก็ทำได้</p>
+          </div>
+
+          <div class="manual-sec">
+            <h3>⚙️ 9. ตั้งค่า</h3>
+            <p>เปลี่ยนชื่อที่แสดง, บัญชี CRIMES เริ่มต้น, การเข้าถึงเครือข่าย (เครื่องนี้/LAN), พอร์ต และเปลี่ยนรหัสผ่านของคุณ</p>
+            <div class="manual-tip">🔒 ข้อมูลทั้งหมดเก็บในเครื่องนี้เท่านั้น ไม่ส่งออกที่ใด</div>
+          </div>
+
+          <div class="manual-sec">
+            <h3>📦 10. ติดตั้งลงเครื่องอื่น <span class="kbd">ผู้ดูแล</span></h3>
+            <ol>
+              <li>ก๊อปโฟลเดอร์ <span class="kbd">CRIMES-AUTO-Setup</span> ทั้งโฟลเดอร์ไปเครื่องปลายทาง</li>
+              <li>ดับเบิลคลิก <span class="kbd">ติดตั้ง.bat</span></li>
+              <li>ใส่ <b>รหัสติดตั้ง</b> (พิมพ์แล้วจะไม่แสดงบนหน้าจอ) แล้วกด Enter</li>
+              <li>รอจนติดตั้งเสร็จ (ครั้งแรกจะโหลดเบราว์เซอร์ Chromium — ต้องต่อเน็ต)</li>
+              <li>เปิดโปรแกรมจากไอคอน <b>CRIMES AUTO</b> ที่ขึ้นบนเดสก์ท็อป</li>
+            </ol>
+            <p class="manual-tip">ไม่ต้องลง Python — มาพร้อมในตัว · รองรับ Windows 10/11 · เครื่องใหม่เริ่มจากศูนย์ (สร้างบัญชี Super Admin ใหม่ ไม่มีข้อมูลเครื่องเดิมติดไป)</p>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- RUN — step-by-step -->
+    <section class="view hidden" id="view-run">
+      <header class="vh"><h1>อัปโหลด &amp; ค้นหา</h1></header>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h">ตั้งค่า &amp; เพิ่มไฟล์</div>
+
+          <!-- Step 1 -->
+          <div class="step-box" id="step1">
+            <div class="step-label"><span class="step-num">1</span> เลือกคอลัมน์เลขบัตร</div>
+            <label class="set-row" style="margin-top:8px">
+              <input id="cfgId" class="field" value="B" maxlength="2" placeholder="เช่น B">
+            </label>
+            <button class="btn-primary" id="btnStep1">ถัดไป →</button>
+          </div>
+
+          <!-- Step 2 -->
+          <div class="step-box step-disabled" id="step2">
+            <div class="step-label"><span class="step-num">2</span> เลือกคอลัมน์เขียนผล</div>
+            <label class="set-row" style="margin-top:8px">
+              <input id="cfgOut" class="field" value="F" maxlength="2" placeholder="เช่น F" disabled>
+            </label>
+            <div class="cfg" style="margin-top:8px">
+              <label>แถวเริ่ม <input id="cfgStart" value="2" type="number" min="1" disabled></label>
+              <label>แถวจบ <input id="cfgEnd" placeholder="สุดไฟล์" type="number" min="1" disabled></label>
+              <label class="chk"><input id="cfgNoYear" type="checkbox" disabled> ไม่ใส่ปี</label>
+            </div>
+            <button class="btn-primary" id="btnStep2" disabled>ถัดไป →</button>
+          </div>
+
+          <!-- Step 3 -->
+          <div class="step-box step-disabled" id="step3">
+            <div class="step-label"><span class="step-num">3</span> เพิ่มไฟล์ Excel</div>
+            <div id="dropzone" class="dropzone step-dropzone-disabled">
+              <div class="dz-ic">⤓</div>
+              <div>ลากไฟล์ .xlsx มาวาง หรือ <label class="link">เลือกไฟล์<input type="file" id="fileInput" accept=".xlsx" hidden disabled></label></div>
+            </div>
+            <div id="uploadMsg" class="hint"></div>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">คิวไฟล์ที่จะค้น</div>
+          <div id="queueList" class="queue"></div>
+          <div class="speed-box">
+            <div class="speed-head">
+              <span>⚡ ความเร็วการค้น</span>
+              <span id="speedText" class="speed-tag">—</span>
+            </div>
+            <input id="cfgSpeed" type="range" min="1" max="5" step="1" value="2" class="speed-range">
+            <div class="speed-scale"><span>🐢 ช้า (สมจริงสุด)</span><span>เร็ว 🐇</span></div>
+            <div class="hint">ทุกระดับยังหน่วงเวลาแบบมนุษย์ค้นเอง — ยิ่งช้ายิ่งเลี่ยงการตรวจจับ</div>
+          </div>
+          <div class="row-actions">
+            <input id="acctInput" class="field-sm" placeholder="บัญชี CRIMES ผู้ค้น (เว้นว่าง=ตรวจอัตโนมัติ)">
+            <button class="btn-primary" id="btnStart" disabled>▶ เริ่มค้นหา</button>
+            <button class="btn-ghost" id="btnClearQ">ล้างคิว</button>
+          </div>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h">บันทึกการทำงาน (สด)</div>
+        <pre id="liveLog" class="log"></pre>
+      </div>
+    </section>
+
+    <!-- HISTORY -->
+    <section class="view hidden" id="view-history">
+      <header class="vh">
+        <h1>ประวัติการค้น</h1>
+        <button class="btn-danger btn-sm" id="btnClearHistory">🧹 ล้างประวัติ</button>
+      </header>
+      <div class="card"><div id="histTable" class="tablewrap"></div></div>
+    </section>
+
+    <!-- MEMBERS (admin only) -->
+    <section class="view hidden" id="view-members">
+      <header class="vh">
+        <h1>จัดการสมาชิก</h1>
+        <button class="btn-primary" id="btnAddMember" style="width:auto;margin:0;padding:10px 20px">+ เพิ่มสมาชิก</button>
+      </header>
+      <div class="card">
+        <div id="memberList" class="tablewrap"></div>
+      </div>
+
+      <!-- Add/Edit member modal -->
+      <div id="memberModal" class="modal-overlay hidden">
+        <div class="modal-box">
+          <div class="modal-title" id="memberModalTitle">เพิ่มสมาชิก</div>
+          <input id="mUsername" class="field" placeholder="ชื่อผู้ใช้ (≥ 3 ตัว)">
+          <input id="mDisplayName" class="field" placeholder="ชื่อที่แสดง (เช่น User Name)">
+          <input id="mPassword" class="field" type="password" placeholder="รหัสผ่าน (≥ 6 ตัว)">
+          <select id="mRole" class="field">
+            <option value="member">Member (สมาชิก)</option>
+            <option value="super_admin">Super Admin (ผู้ดูแล)</option>
+          </select>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
+            <span style="font-size:13px;white-space:nowrap">อัตราเฉพาะคน:</span>
+            <input id="mRate" class="field" type="number" step="0.5" min="0" placeholder="ว่าง = ใช้อัตราทั่วไป" style="margin:0">
+            <span style="font-size:13px">บาท/ชื่อ</span>
+          </div>
+          <div class="modal-actions">
+            <button class="btn-primary" id="btnMemberSave" style="width:auto;padding:10px 24px">บันทึก</button>
+            <button class="btn-ghost" id="btnMemberCancel">ยกเลิก</button>
+          </div>
+          <div id="memberMsg" class="hint"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BILLING (admin only) -->
+    <section class="view hidden" id="view-billing">
+      <header class="vh">
+        <h1>การเงิน</h1>
+        <div style="display:flex;align-items:center;gap:12px">
+          <select id="billMonthSel" class="field-sm"></select>
+        </div>
+      </header>
+
+      <!-- billing config -->
+      <div class="card" style="margin-bottom:18px">
+        <div class="card-h">ตั้งค่าอัตราค่าบริการ</div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <span>1 รายชื่อ =</span>
+          <input id="billRate" class="field-sm" type="number" step="0.5" min="0" style="width:100px">
+          <span>บาท</span>
+          <button class="btn-primary" id="btnSaveRate" style="width:auto;margin:0;padding:8px 18px">บันทึก</button>
+          <span id="rateMsg" class="hint" style="margin:0"></span>
+        </div>
+      </div>
+
+      <!-- monthly summary tiles -->
+      <div class="tiles" style="grid-template-columns:repeat(3,1fr)">
+        <div class="tile"><div class="tile-ic blue">Σ</div><div><div class="tile-n" id="billTotalCount">0</div><div class="tile-l">ค้นทั้งหมด (เดือนนี้)</div></div></div>
+        <div class="tile"><div class="tile-ic amber">฿</div><div><div class="tile-n" id="billTotalAmount">0</div><div class="tile-l">ยอดรวม (บาท)</div></div></div>
+        <div class="tile"><div class="tile-ic green">⊘</div><div><div class="tile-n" id="billRateDisp">0</div><div class="tile-l">อัตรา/ชื่อ (บาท)</div></div></div>
+      </div>
+
+      <!-- per-member table -->
+      <div class="card" style="margin-bottom:18px">
+        <div class="card-h">สรุปรายสมาชิก</div>
+        <div id="billMemberTable" class="tablewrap"></div>
+      </div>
+
+      <!-- detail view -->
+      <div class="card hidden" id="billDetailCard">
+        <div class="card-h" id="billDetailTitle">รายละเอียด</div>
+        <div id="billDetailTable" class="tablewrap"></div>
+        <div style="margin-top:12px;font-weight:700;font-size:16px" id="billDetailTotal"></div>
+      </div>
+
+      <!-- adjust billing modal -->
+      <div id="adjustModal" class="modal-overlay hidden">
+        <div class="modal-box">
+          <div class="modal-title" id="adjustTitle">แก้ไขยอด</div>
+          <div class="hint" id="adjustRawInfo" style="margin:0 0 10px"></div>
+          <label class="set-row" style="margin:0">จำนวนค้น (เว้นว่าง = ใช้ค่าจริง)
+            <input id="adjCount" class="field" type="number" min="0" placeholder="ค่าจริงจากระบบ">
+          </label>
+          <label class="set-row">ยอดเงินบาท (เว้นว่าง = คิดจากจำนวน × อัตรา)
+            <input id="adjAmount" class="field" type="number" min="0" step="0.01" placeholder="คำนวณอัตโนมัติ">
+          </label>
+          <label class="set-row">หมายเหตุ (ถ้ามี)
+            <input id="adjNote" class="field" placeholder="เช่น ปรับชดเชยรายการซ้ำ">
+          </label>
+          <label class="set-row" style="margin-bottom:0">🔒 รหัสยืนยัน (กำหนดโดย Super Admin)
+            <input id="adjCode" class="field" type="password" placeholder="ใส่รหัสเพื่อบันทึกการแก้ไข">
+          </label>
+          <div class="modal-actions">
+            <button class="btn-primary" id="btnAdjSave" style="width:auto;padding:10px 24px">บันทึก</button>
+            <button class="btn-ghost" id="btnAdjReset">คืนค่าจริง</button>
+            <button class="btn-ghost" id="btnAdjCancel">ยกเลิก</button>
+          </div>
+          <div id="adjustMsg" class="hint"></div>
+        </div>
+      </div>
+
+      <!-- teams section -->
+      <div class="card" style="margin-top:18px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+          <div class="card-h" style="margin:0">จัดกลุ่มทีม (หารค่าใช้จ่ายเท่ากัน)</div>
+          <button class="btn-primary" id="btnAddTeam" style="width:auto;margin:0;padding:8px 18px">+ สร้างทีม</button>
+        </div>
+        <div id="teamList"></div>
+      </div>
+
+      <!-- Team modal -->
+      <div id="teamModal" class="modal-overlay hidden">
+        <div class="modal-box">
+          <div class="modal-title" id="teamModalTitle">สร้างทีม</div>
+          <input id="tName" class="field" placeholder="ชื่อทีม">
+          <div style="display:flex;align-items:center;gap:8px;margin-top:8px">
+            <span style="font-size:13px;white-space:nowrap">อัตราเฉพาะทีม:</span>
+            <input id="tRate" class="field" type="number" step="0.5" min="0" placeholder="ว่าง = ใช้อัตราทั่วไป" style="margin:0">
+            <span style="font-size:13px">บาท/ชื่อ</span>
+          </div>
+          <div style="margin-top:12px;font-size:13px;color:var(--mut)">เลือกสมาชิกในทีม:</div>
+          <div id="tMemberChecks" style="margin-top:8px;max-height:200px;overflow:auto"></div>
+          <div class="modal-actions">
+            <button class="btn-primary" id="btnTeamSave" style="width:auto;padding:10px 24px">บันทึก</button>
+            <button class="btn-ghost" id="btnTeamCancel">ยกเลิก</button>
+          </div>
+          <div id="teamMsg" class="hint"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="view hidden" id="view-settings">
+      <header class="vh"><h1>ตั้งค่า</h1></header>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h">ทั่วไป</div>
+          <label class="set-row">ชื่อที่แสดงในระบบ (ชื่อเล่น/นามแฝง)
+            <input id="setDisplayName" class="field" placeholder="เช่น User Name">
+          </label>
+          <label class="set-row">บัญชี CRIMES ผู้ค้น (ค่าเริ่มต้น)
+            <input id="setAccount" class="field">
+          </label>
+          <label class="set-row">การเข้าถึงเครือข่าย
+            <select id="setBind" class="field">
+              <option value="127.0.0.1">เครื่องนี้เท่านั้น (ปลอดภัยสุด)</option>
+              <option value="0.0.0.0">เปิดให้ในวง LAN (ต้องระวัง)</option>
+            </select>
+          </label>
+          <label class="set-row">พอร์ต <input id="setPort" class="field" type="number"></label>
+          <button class="btn-primary" id="btnSaveSettings">บันทึก</button>
+          <div id="setMsg" class="hint"></div>
+        </div>
+        <div class="card">
+          <div class="card-h">เปลี่ยนรหัสผ่าน</div>
+          <input id="pwCur" class="field" type="password" placeholder="รหัสผ่านเดิม">
+          <input id="pwNew" class="field" type="password" placeholder="รหัสใหม่ (≥ 6 ตัว)">
+          <button class="btn-primary" id="btnChangePw">เปลี่ยนรหัสผ่าน</button>
+          <div id="pwMsg" class="hint"></div>
+          <div class="sec-note">🔒 ข้อมูลการค้นและประวัติทั้งหมดเก็บในเครื่องนี้ ไม่ส่งออกที่ใด</div>
+        </div>
+      </div>
+
+      <!-- ความปลอดภัย / Danger zone (admin only) -->
+      <div class="grid2 admin-only hidden">
+        <div class="card">
+          <div class="card-h">🔒 รหัสยืนยัน (Super Admin)</div>
+          <div class="hint" id="codeState" style="margin:0 0 10px"></div>
+          <input id="newActionCode" class="field" type="password" placeholder="ตั้ง/เปลี่ยนรหัส (≥ 4 ตัว) — เว้นว่าง = ลบรหัส">
+          <button class="btn-primary" id="btnSaveCode">บันทึกรหัส</button>
+          <div id="codeMsg" class="hint"></div>
+          <div class="sec-note">รหัสนี้ใช้ยืนยันเวลา <b>ล้างข้อมูลทั้งหมด</b> และ <b>แก้ไขจำนวน/ยอดเงิน</b> — ใครมีรหัสก็ทำได้</div>
+        </div>
+        <div class="card" style="border-color:rgba(239,68,68,.4)">
+          <div class="card-h" style="color:#fca5a5">⚠ ล้างข้อมูลทั้งหมด</div>
+          <p class="muted" style="font-size:13px;margin-bottom:12px">ลบประวัติการค้นทั้งระบบ + คิว + ไฟล์อัปโหลดทั้งหมด (เก็บสมาชิก/ทีม/อัตรา/รหัสไว้) — ต้องใส่รหัสยืนยัน</p>
+          <input id="clearAllCode" class="field" type="password" placeholder="ใส่รหัสยืนยัน">
+          <button class="btn-danger" id="btnClearAll" style="width:100%;margin-top:10px;padding:11px">ล้างข้อมูลทั้งหมด</button>
+          <div id="clearAllMsg" class="hint"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+<script src="{{ url_for('static', filename='app.js') }}"></script>
+</body>
+</html>

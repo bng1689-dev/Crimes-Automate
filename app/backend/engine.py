@@ -1,0 +1,1156 @@
+"""
+CRIMES Search automation — ค้นเลขบัตรในระบบ CRIMES แล้วเขียนผลคดีลง Excel
+ดูคู่มือเต็มที่ README.md
+
+ตัวอย่าง:
+  python crimes_auto.py "file.xlsx" --start-row 2 --end-row 100 --id-col B
+  python crimes_auto.py --queue queue.json
+  python crimes_auto.py --queue queue.json --retry-errors
+"""
+import argparse
+import hashlib
+import json
+import random
+import re
+import sys
+import time
+from pathlib import Path
+
+import openpyxl
+from openpyxl.styles import PatternFill
+from playwright.sync_api import sync_playwright, TimeoutError as PWTimeout
+
+# ให้ภาษาไทยพิมพ์ออก console ได้ทุก code page (กัน UnicodeEncodeError บน Windows)
+try:
+    sys.stdout.reconfigure(encoding="utf-8")
+    sys.stderr.reconfigure(encoding="utf-8")
+except Exception:
+    pass
+
+SEARCH_URL = "https://bdasearch.crimespolice.com/bdasearch/#/bda/search/criteria/person"
+DETAIL_HASH = "/bda/search/detail"
+CRITERIA_HASH = "/bda/search/criteria/person"
+
+YELLOW = PatternFill(start_color="FFFF00", end_color="FFFF00", fill_type="solid")
+RED = PatternFill(start_color="FF6B6B", end_color="FF6B6B", fill_type="solid")
+
+USER_DATA_DIR = Path.home() / ".crimes_auto_profile"
+
+# ---- ทำงานบนเครื่องผู้ใช้ + ลดร่องรอยการเป็นบอทอัตโนมัติ ----
+# ใช้ Chrome จริงของเครื่อง (channel="chrome") + ปิดธง automation + แก้ค่า navigator
+# เพื่อให้เว็บ CRIMES เห็นเป็นการใช้งานปกติจากเบราว์เซอร์ของผู้ใช้ (ไม่ใช่ headless bot)
+STEALTH_ARGS = [
+    "--start-maximized",
+    "--disable-blink-features=AutomationControlled",
+    "--no-default-browser-check",
+    "--no-first-run",
+]
+STEALTH_INIT_JS = """
+Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
+window.chrome = window.chrome || { runtime: {} };
+Object.defineProperty(navigator, 'languages', {get: () => ['th-TH','th','en-US','en']});
+Object.defineProperty(navigator, 'plugins', {get: () => [1,2,3,4,5]});
+"""
+
+
+PROFILE_TAG = "crimes_auto_profile"   # ชื่อโฟลเดอร์โปรไฟล์เฉพาะของระบบ (ใช้ระบุ Chrome ของเราเท่านั้น)
+
+
+def kill_profile_browsers():
+    """ปิดหน้าต่าง Chrome ที่ค้างอยู่ซึ่งใช้ 'โปรไฟล์ของระบบ' (.crimes_auto_profile)
+    เพื่อแก้ปัญหา 'profile already in use' — ปิดเฉพาะ Chrome ของระบบเท่านั้น ไม่แตะ Chrome ส่วนตัวของผู้ใช้
+    คืนจำนวน process ที่ปิด (โดยประมาณ)"""
+    import subprocess
+    try:
+        if sys.platform == "win32":
+            ps = (
+                "$n=0; Get-CimInstance Win32_Process -Filter \"Name='chrome.exe'\" | "
+                "Where-Object { $_.CommandLine -match '" + PROFILE_TAG + "' } | "
+                "ForEach-Object { try { Stop-Process -Id $_.ProcessId -Force -ErrorAction Stop; $n++ } catch {} }; "
+                "Write-Output $n"
+            )
+            r = subprocess.run(["powershell", "-NoProfile", "-Command", ps],
+                               capture_output=True, text=True, timeout=20)
+            try:
+                return int((r.stdout or "0").strip() or "0")
+            except ValueError:
+                return 0
+        else:
+            subprocess.run(["pkill", "-f", PROFILE_TAG], capture_output=True, timeout=15)
+            return 0
+    except Exception:
+        return 0
+
+
+def clean_profile_lock():
+    """ลบไฟล์ล็อก Singleton ที่ค้างในโปรไฟล์ (กรณี Chrome ปิดไม่สมบูรณ์/แครช)
+    ช่วยแก้ 'Opening in existing browser session' ที่เกิดจากล็อกค้าง"""
+    for name in ("SingletonLock", "SingletonCookie", "SingletonSocket"):
+        try:
+            f = USER_DATA_DIR / name
+            if f.is_symlink() or f.exists():
+                f.unlink()
+        except Exception:
+            pass
+
+
+def launch_browser(p, headless=False):
+    """เปิดเบราว์เซอร์แบบ persistent (คงล็อกอินไว้) พร้อมมาตรการลดการถูกตรวจจับว่าเป็นบอท
+
+    ก่อนเปิด: ปิด Chrome ของระบบที่ค้าง (เฉพาะที่ใช้โปรไฟล์ของเรา) + ลบไฟล์ล็อกค้าง
+    เพื่อกัน 'Opening in existing browser session' ที่เกิดจาก Chrome เดิมค้าง/ล็อกค้าง
+    ลำดับการเปิด: ใช้ Chrome ของเครื่อง (channel='chrome') ก่อน — โปรไฟล์เข้ากันได้และเนียนสุด,
+    ถ้าเปิดไม่ได้จึงใช้ Chromium ของ Playwright เป็นตัวสำรอง (ถ้าติดตั้งไว้)
+    """
+    kill_profile_browsers()
+    clean_profile_lock()
+    common = dict(
+        user_data_dir=str(USER_DATA_DIR),
+        headless=headless,
+        no_viewport=True,
+        args=STEALTH_ARGS,
+    )
+    try:
+        ctx = p.chromium.launch_persistent_context(channel="chrome", **common)  # Chrome ของเครื่อง
+    except Exception:
+        clean_profile_lock()
+        ctx = p.chromium.launch_persistent_context(**common)          # สำรอง: Chromium ของ Playwright
+    try:
+        ctx.add_init_script(STEALTH_INIT_JS)
+    except Exception:
+        pass
+    return ctx
+
+# ---- ความเร็วการค้น (ตัวคูณหน่วงเวลา) — ปรับได้จากสไลเดอร์ใน UI ----
+# factor > 1 = ช้าลง (สมจริงกับมนุษย์มากขึ้น), < 1 = เร็วขึ้น
+# ทุกระดับยังคงอยู่ในเกณฑ์ที่เหมือนมนุษย์ค้นเอง (ไม่เร็วเกินจริง)
+SPEED_FACTORS = {1: 1.7, 2: 1.35, 3: 1.0, 4: 0.8, 5: 0.65}
+SPEED_LABELS = {1: "ช้าสุด", 2: "ช้า", 3: "ปกติ", 4: "เร็ว", 5: "เร็วสุด"}
+DEFAULT_SPEED = 2          # ค่าเริ่มต้น = ช้ากว่าเดิมเล็กน้อยเพื่อความสมจริง
+DELAY_FACTOR = 1.0         # ตัวคูณที่ใช้จริง (ตั้งผ่าน set_speed)
+
+
+def clamp_speed(level):
+    try:
+        level = int(level)
+    except (TypeError, ValueError):
+        level = DEFAULT_SPEED
+    return max(1, min(5, level))
+
+
+def set_speed(level):
+    """ตั้งระดับความเร็วการค้น 1(ช้าสุด)–5(เร็วสุด) แล้วคืน factor ที่ใช้จริง"""
+    global DELAY_FACTOR
+    level = clamp_speed(level)
+    DELAY_FACTOR = SPEED_FACTORS[level]
+    return DELAY_FACTOR
+
+
+def sleep_range(lo, hi):
+    time.sleep(random.uniform(lo, hi) * DELAY_FACTOR)
+
+
+def normalize_id(raw):
+    if raw is None:
+        return None, False, False
+    s = re.sub(r"\D", "", str(raw).strip())
+    if not s:
+        return None, False, True
+    if len(s) > 13:
+        return None, False, True
+    if len(s) < 13:
+        return s.zfill(13), True, False
+    return s, False, False
+
+
+def human_type(page, selector, text):
+    loc = page.locator(selector)
+    loc.fill("")
+    loc.click()
+    for ch in text:
+        page.keyboard.type(ch, delay=int(random.randint(30, 110) * DELAY_FACTOR))
+
+
+def ensure_checkboxes(page):
+    """ติ๊ก 'คดีอาญา' เพียงช่องเดียว และเอาติ๊กช่องอื่นทั้งหมดออก (ก่อนกดค้นหาทุกครั้ง)"""
+    page.evaluate(
+        r"""
+        () => {
+          const cbs = Array.from(document.querySelectorAll('input[type="checkbox"]'));
+          for (const cb of cbs) {
+            // อ่านชื่อกำกับของ checkbox จาก nb-checkbox/label ที่ครอบอยู่
+            const host = cb.closest('nb-checkbox') || cb.closest('label') || cb.parentElement;
+            const label = ((host && host.textContent) || '').replace(/\s+/g, '');
+            const isCriminal = label === 'คดีอาญา';
+            if (isCriminal) {
+              if (!cb.checked) cb.click();      // ต้องติ๊ก
+            } else {
+              if (cb.checked) cb.click();       // ช่องอื่นๆ ต้องเอาติ๊กออก
+            }
+          }
+        }
+        """
+    )
+
+
+def click_search(page):
+    """กดปุ่มค้นหา — ปุ่มจริงเป็น <div> ข้อความ 'ค้นหา' (คลาส color-yellow-hard) ไม่ใช่ <button>
+    จึงลองหลายวิธีให้ทน ทั้ง locator และ fallback ผ่าน JS (เทียบข้อความ 'ค้นหา' แบบตรงตัว)"""
+    for sel in ('div.color-yellow-hard:has-text("ค้นหา")',
+                'button:has-text("ค้นหา")'):
+        try:
+            loc = page.locator(sel)
+            if loc.count() > 0:
+                loc.first.click()
+                return True
+        except Exception:
+            pass
+    ok = page.evaluate(
+        r"""() => {
+          const els = Array.from(document.querySelectorAll('div, button, a, span'));
+          const t = els.find(e => ((e.textContent || '').trim()) === 'ค้นหา');
+          if (t) { (t.closest('button,[role=button]') || t).click(); return true; }
+          return false;
+        }"""
+    )
+    return bool(ok)
+
+
+def extract_year(case_no):
+    m = re.search(r"/(\d{4})", case_no or "")
+    return m.group(1) if m else ""
+
+
+def get_result_count(page):
+    """อ่านจำนวนคดีอาญาจากหัวผลการค้น
+    คืนจำนวน (>=0) ถ้าอ่านได้, หรือ -1 ถ้ายังอ่านไม่ได้ (หน้าอาจยังโหลดผลไม่เสร็จ)"""
+    return page.evaluate(
+        r"""
+        () => {
+          const t = document.body.innerText || '';
+          // หลัก: 'คดีอาญา (N รายการ)'
+          let m = t.match(/คดีอาญา\s*\(\s*([\d,]+)\s*รายการ\s*\)/);
+          if (m) return parseInt(m[1].replace(/,/g,''), 10) || 0;
+          // สำรอง: '(N รายการ)' ใดๆ บนหน้าผลการค้น
+          m = t.match(/\(\s*([\d,]+)\s*รายการ\s*\)/);
+          if (m) return parseInt(m[1].replace(/,/g,''), 10) || 0;
+          return -1;  // อ่านไม่ได้ — ให้ผู้เรียกไปนับจากตารางแทน
+        }
+        """
+    )
+
+
+def wait_for_results(page, timeout=20000):
+    """รอจนผลการค้นแสดงจริง: มีข้อความ 'คดีอาญา (N รายการ)' หรือมีแถวข้อมูลในตาราง
+    ป้องกันการอ่านจำนวนผลเร็วเกินไปก่อนที่หน้าเว็บ (SPA) จะเรนเดอร์เสร็จ"""
+    try:
+        page.wait_for_function(
+            r"""() => {
+              const t = document.body.innerText || '';
+              if (/คดีอาญา\s*\(\s*\d+\s*รายการ\s*\)/.test(t)) return true;
+              if (/\(\s*\d+\s*รายการ\s*\)/.test(t)) return true;
+              const tb = document.querySelector('table tbody tr, table tr:nth-child(2)');
+              return !!tb;
+            }""",
+            timeout=timeout,
+        )
+    except PWTimeout:
+        pass
+
+
+def read_table_rows(page):
+    return page.evaluate(
+        """
+        () => {
+          const t = document.querySelector('table');
+          if (!t) return [];
+          return Array.from(t.querySelectorAll('tr')).slice(1).map(r => {
+            const tds = Array.from(r.querySelectorAll('td')).map(td => td.textContent.trim());
+            return { id: tds[0]||'', name: tds[1]||'', sex: tds[2]||'', age: tds[3]||'', caseNo: tds[4]||'', status: tds[5]||'', station: tds[6]||'' };
+          });
+        }
+        """
+    )
+
+
+def click_row(page, index):
+    page.evaluate(
+        f"""
+        () => {{
+          const t = document.querySelector('table');
+          const rs = Array.from(t.querySelectorAll('tr')).slice(1);
+          const r = rs[{index}];
+          const target = r.querySelector('label') || r;
+          target.click();
+        }}
+        """
+    )
+
+
+def get_detail_data(page):
+    """ดึงข้อมูลหน้ารายละเอียดแบบทนต่อ index เลื่อน
+    - caseNo : input[0] (เช่น 397/2553)
+    - yearField : input[3] (ช่อง 'ปีที่คดี' = 2553) ใช้เป็นปีหลัก
+    - charge : input[4] (ช่อง 'ข้อหา')
+    - returnedId : หา input ที่ value เป็นเลข 13 หลักพอดี (ทนต่อ index เลื่อน)
+    - status : input ถัดจาก returnedId (เช่น ผู้ต้องหา/ผู้เสียหาย)
+    """
+    return page.evaluate(
+        r"""
+        () => {
+          const inputs = Array.from(document.querySelectorAll('input[type="text"], input:not([type]), textarea'));
+          const vals = inputs.map(i => (i.value || '').trim());
+
+          // หา returnedId = ช่องที่เป็นเลข 13 หลักพอดี
+          let idIdx = vals.findIndex(v => /^\d{13}$/.test(v));
+          const returnedId = idIdx >= 0 ? vals[idIdx] : (vals[9] || '');
+          const status = idIdx >= 0 ? (vals[idIdx + 1] || '') : (vals[10] || '');
+
+          return {
+            caseNo: vals[0] || '',
+            yearField: vals[3] || '',
+            charge: vals[4] || '',
+            returnedId: returnedId,
+            status: status,
+          };
+        }
+        """
+    )
+
+
+def go_to_next_page(page):
+    """Return True if moved to next page, False otherwise."""
+    result = page.evaluate(
+        """
+        () => {
+          const items = Array.from(document.querySelectorAll('.pagination .page-item, ngb-pagination li'));
+          if (!items.length) return false;
+          const nextBtn = items.find(li => {
+            const t = li.textContent.trim();
+            return t === '›' || t === '>' || t.toLowerCase().includes('next');
+          });
+          if (!nextBtn) return false;
+          if (nextBtn.classList.contains('disabled')) return false;
+          const a = nextBtn.querySelector('a, button') || nextBtn;
+          a.click();
+          return true;
+        }
+        """
+    )
+    return bool(result)
+
+
+def search_one_id(page, national_id, pause=None, note=None):
+    """ค้นเลขบัตร 1 หมายเลข
+
+    pause(desc)->bool : เรียกก่อนแต่ละขั้น — ถ้าคืน False = ถูกสั่งหยุด (คืน None)
+                        ในโหมดปกติไม่ต้องส่ง (เดินต่อทุกขั้นอัตโนมัติ)
+    note(msg)         : เรียกเพื่อรายงานผลของแต่ละขั้น (เช่น กดปุ่มค้นหาสำเร็จ, พบกี่คดี)
+    """
+    P = pause or (lambda d: True)
+    N = note or (lambda m: None)
+
+    if not P("เปิดหน้าค้นหา CRIMES"):
+        return None
+    page.goto(SEARCH_URL, wait_until="networkidle")
+    sleep_range(0.3, 0.8)
+
+    # ช่องกรอกเลขบัตร: ใช้ id ที่แน่นอน (#inputPid), เผื่อ fallback ที่ placeholder
+    id_selector = '#inputPid'
+    try:
+        if page.locator(id_selector).count() == 0:
+            id_selector = 'input[placeholder="เลขบัตรประชาชน"]'
+    except Exception:
+        id_selector = 'input[placeholder="เลขบัตรประชาชน"]'
+
+    if not P(f"กรอกเลขบัตร {national_id} ในช่อง ({id_selector})"):
+        return None
+    human_type(page, id_selector, national_id)
+    N(f"กรอกเลขบัตรลงช่อง {id_selector} แล้ว")
+    sleep_range(0.2, 0.5)
+
+    # ก่อนค้นทุกครั้ง: ติ๊ก 'คดีอาญา' ช่องเดียว เอาช่องอื่นออกทั้งหมด
+    if not P("ติ๊ก 'คดีอาญา' ช่องเดียว (เอาช่องอื่นออก)"):
+        return None
+    ensure_checkboxes(page)
+    N("ติ๊ก 'คดีอาญา' ช่องเดียวแล้ว")
+    sleep_range(0.2, 0.6)
+
+    if not P("กดปุ่มค้นหา"):
+        return None
+    clicked = click_search(page)
+    N("กดปุ่มค้นหา: " + ("สำเร็จ ✓" if clicked else "ไม่พบปุ่ม/กดไม่ได้ ✗"))
+    try:
+        page.wait_for_load_state("networkidle", timeout=20000)
+    except PWTimeout:
+        pass
+
+    if not P("รอผลการค้นเรนเดอร์ แล้วอ่านจำนวนคดีอาญา"):
+        return None
+    # รอจนผลการค้นเรนเดอร์จริง (กันอ่านจำนวน 0 ทั้งที่ยังโหลดไม่เสร็จ)
+    wait_for_results(page)
+    sleep_range(0.4, 0.9)
+
+    count = get_result_count(page)
+    rows_preview = read_table_rows(page)
+    # ถ้าอ่านจำนวนจากข้อความไม่ได้ (-1) หรือได้ 0 แต่มีแถวจริงในตาราง → ยึดตามตาราง
+    if count <= 0 and rows_preview:
+        count = len(rows_preview)
+    N(f"จำนวนคดีอาญาที่พบ: {max(count, 0)} รายการ")
+    if count <= 0:
+        return []
+
+    cases = []
+    while True:
+        rows = read_table_rows(page)
+        for idx, row in enumerate(rows):
+            entry = {"returned_id": row["id"], "table_id": row["id"], "status": row["status"]}
+            status = row["status"] or ""
+            # เก็บเฉพาะสถานะ 'ผู้ต้องหา' เท่านั้น — ถ้าสถานะในตารางระบุชัดว่าไม่ใช่ ให้ข้ามทันที
+            if status and "ผู้ต้องหา" not in status:
+                entry["skip"] = True
+                N(f"คดีลำดับ {idx+1}: สถานะ '{status}' ไม่ใช่ผู้ต้องหา → ข้าม")
+                cases.append(entry)
+                continue
+
+            if P(f"เปิดคดีลำดับ {idx+1} (สถานะผู้ต้องหา) เพื่ออ่านรายละเอียด") is False:
+                return None
+            click_row(page, idx)
+            sleep_range(0.5, 1.2)
+            try:
+                page.wait_for_url(lambda u: DETAIL_HASH in u, timeout=10000)
+            except PWTimeout:
+                pass
+
+            data = get_detail_data(page)
+            detail_status = data["status"] or row["status"] or ""
+            # ยืนยันจากหน้ารายละเอียด: ต้องเป็น 'ผู้ต้องหา' เท่านั้น มิฉะนั้นข้าม
+            if "ผู้ต้องหา" not in detail_status:
+                entry["skip"] = True
+                entry["status"] = detail_status
+                N(f"คดีลำดับ {idx+1}: หน้ารายละเอียดสถานะ '{detail_status}' ไม่ใช่ผู้ต้องหา → ข้าม")
+                cases.append(entry)
+            else:
+                # ปี: ใช้ช่อง 'ปีที่คดี' ก่อน ถ้าไม่ได้ค่อย regex จาก caseNo
+                year = data.get("yearField", "").strip()
+                if not re.fullmatch(r"\d{4}", year):
+                    year = extract_year(data["caseNo"])
+                entry["skip"] = False
+                entry["charge"] = (data["charge"] or "").strip()
+                entry["year"] = year
+                entry["case_no"] = data["caseNo"]
+                entry["table_id"] = row["id"]
+                entry["returned_id"] = data["returnedId"] or row["id"]
+                entry["status"] = detail_status
+                N(f"คดีลำดับ {idx+1}: {entry['charge'] or '(ไม่ระบุข้อหา)'} ปี {year} (ผู้ต้องหา) → บันทึก")
+                cases.append(entry)
+
+            sleep_range(0.4, 1.0)
+            page.locator('button:has-text("ย้อนกลับ")').click()
+            try:
+                page.wait_for_url(lambda u: CRITERIA_HASH in u, timeout=10000)
+            except PWTimeout:
+                pass
+            sleep_range(0.3, 0.8)
+
+        if not go_to_next_page(page):
+            break
+        sleep_range(0.5, 1.0)
+        try:
+            page.wait_for_load_state("networkidle", timeout=10000)
+        except PWTimeout:
+            pass
+
+    return cases
+
+
+def save_workbook_report(wb, xlsx):
+    """บันทึกไฟล์ แล้วคืน (path|None, status, message)
+
+    status:
+      "ok"     = บันทึกทับไฟล์ต้นทางสำเร็จ
+      "backup" = ไฟล์ต้นทางถูกเปิดค้าง — บันทึกเป็น _backup.xlsx แทน (path = ไฟล์ backup)
+      "failed" = บันทึกไม่ได้เลย (path = None) — ข้อมูลที่ค้นได้ยังไม่ถูกเขียนลงไฟล์
+    """
+    xlsx = Path(xlsx)
+    try:
+        wb.save(xlsx)
+        return xlsx, "ok", ""
+    except PermissionError:
+        backup = xlsx.with_name(xlsx.stem + "_backup.xlsx")
+        try:
+            wb.save(backup)
+            return (backup, "backup",
+                    f"ไฟล์ต้นฉบับ '{xlsx.name}' กำลังถูกเปิดอยู่ (เช่นเปิดค้างใน Excel) "
+                    f"จึงบันทึกผลไว้ที่ '{backup.name}' แทน — โปรดปิดไฟล์ต้นฉบับเพื่อให้บันทึกทับได้ตามปกติ")
+        except PermissionError as e:
+            return (None, "failed",
+                    f"บันทึกไม่ได้ — ทั้ง '{xlsx.name}' และไฟล์สำรองถูกล็อกอยู่ ({e}). "
+                    f"โปรดปิดไฟล์ Excel ที่เปิดค้าง แล้วกดเริ่มค้นใหม่ (ระบบจะค้นต่อจากเดิม)")
+        except Exception as e:
+            return None, "failed", f"บันทึกไฟล์สำรองไม่ได้: {e}"
+    except OSError as e:
+        return (None, "failed",
+                f"บันทึก '{xlsx.name}' ไม่ได้ (ดิสก์เต็ม/สิทธิ์ไม่พอ?): {e}")
+    except Exception as e:
+        return None, "failed", f"บันทึก '{xlsx.name}' ไม่ได้: {e}"
+
+
+def save_workbook(wb, xlsx):
+    """Try to save; on PermissionError save next to original as _backup.xlsx.
+    คงพฤติกรรมเดิมสำหรับ CLI — คืน path ที่บันทึกได้ (หรือ None ถ้าล้มเหลว)."""
+    path, status, message = save_workbook_report(wb, xlsx)
+    if message:
+        print("  [!] " + message)
+    return path
+
+
+def col_letter_to_num(letter):
+    letter = letter.strip().upper()
+    n = 0
+    for c in letter:
+        n = n * 26 + (ord(c) - 64)
+    return n
+
+
+# ---- ตรวจจับคอลัมน์อัตโนมัติ (หาเลขบัตรประชาชน 13 หลัก) ----
+# คำใบ้จากหัวคอลัมน์ (แถวแรก) — ใช้ช่วยตัดสินเมื่อมีหลายคอลัมน์ที่เป็นตัวเลข
+ID_HEADER_HINTS = (
+    "บัตรประชาชน", "ประชาชน", "เลขบัตร", "เลขประจำตัว", "ปชช", "บัตร ปชช",
+    "citizen", "national", "idcard", "id card", "id no", "nationalid",
+)
+def _digits_only(v):
+    return re.sub(r"\D", "", str(v)) if v is not None else ""
+
+
+# หัวคอลัมน์ที่แปลว่า 'ช่องเขียนผลคดี' แบบตรงตัว (เทียบเป๊ะ)
+RESULT_EXACT_HEADERS = {
+    "ผล", "คดี", "ผลคดี", "ผลการตรวจ", "ผลการค้น", "ผลการตรวจสอบ",
+    "ประวัติ", "ประวัติคดี", "ประวัติอาชญากรรม", "result", "criminal record",
+}
+
+
+def _is_result_header(text):
+    """หัวคอลัมน์ที่ 'สื่อถึงช่องเขียนผลคดี' อย่างชัดเจน
+
+    ต้องเป็นหัวสั้นๆ ที่เป็นคำว่าผล/คดีจริงๆ — ไม่ใช่คำอธิบายยาวของช่องอินพุต
+    เช่น 'Y - ผ่าน, ... N - ไม่ผ่านผลการตรวจสอบ' หรือ 'ไม่มีประวัติ Y=ผ่าน...'
+    ซึ่งบังเอิญมีคำว่า 'ผลการตรวจสอบ'/'ประวัติ' อยู่ข้างใน
+    """
+    low = (text or "").strip().lower()
+    if not low:
+        return False
+    if low in RESULT_EXACT_HEADERS:
+        return True
+    # หัวสั้น (<=20 ตัว) ที่ขึ้นต้นด้วยคำว่าผล/คดี/ประวัติอาชญากร เท่านั้น
+    if len(low) <= 20 and (low.startswith("ผลคดี") or low.startswith("ผลการตรวจ")
+                           or low.startswith("ประวัติอาชญากร") or low == "ผล" or low == "คดี"):
+        return True
+    return False
+
+
+def _pick_out_col(id_col, max_col, header_vals, filled):
+    """เลือกคอลัมน์เขียนผล: (1) หัวคอลัมน์ที่แปลว่า 'ผล' ชัดเจน
+    (2) คอลัมน์แรกที่ยังไม่มีหัว (ช่องว่างที่ยังไม่ถูกใช้) ถัดจากคอลัมน์เลขบัตร
+    (3) คอลัมน์ข้อมูลว่างถัดจากเลขบัตร  (4) คอลัมน์ถัดไป"""
+    for col in range(1, max_col + 2):
+        if col == id_col:
+            continue
+        if _is_result_header(header_vals.get(col, "")):
+            return col
+    for col in range(id_col + 1, max_col + 2):
+        if not (header_vals.get(col, "") or "").strip():
+            return col
+    for col in range(id_col + 1, max_col + 2):
+        if filled.get(col, 0) == 0:
+            return col
+    return id_col + 1
+
+
+def _make_signature(header_vals):
+    """สร้างลายเซ็นของรูปแบบไฟล์จากหัวตาราง (ใช้จดจำ/เรียนรู้รูปแบบไฟล์)
+    header_vals: dict {col_index: text}. คืน (signature|None, headers_by_letter)"""
+    from openpyxl.utils import get_column_letter
+    headers = {get_column_letter(c): (header_vals.get(c, "") or "").strip()
+               for c in header_vals}
+    if not any(headers.values()):
+        return None, headers
+    parts = [f"{k}:{v.lower()}" for k, v in sorted(headers.items())]
+    sig = hashlib.sha1("|".join(parts).encode("utf-8")).hexdigest()[:16]
+    return sig, headers
+
+
+def read_header_signature(path, sheet=None, max_scan_col=60):
+    """อ่านเฉพาะแถวหัวตาราง เพื่อคำนวณลายเซ็นรูปแบบไฟล์ (เบา ใช้ตอน override/เช็คของที่จำไว้)"""
+    import openpyxl
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    try:
+        ws = wb[sheet] if sheet else wb.active
+        mc = min(ws.max_column or 1, max_scan_col)
+        header_vals = {}
+        first = next(ws.iter_rows(min_row=1, max_row=1, max_col=mc), None)
+        if first:
+            for ci, cell in enumerate(first, start=1):
+                header_vals[ci] = "" if cell.value is None else str(cell.value).strip()
+    finally:
+        wb.close()
+    return _make_signature(header_vals)
+
+
+def detect_columns(path, sheet=None, sample_rows=400):
+    """สแกนไฟล์ Excel เพื่อหาคอลัมน์ที่เป็นเลขบัตรประชาชน 13 หลักโดยอัตโนมัติ
+
+    คืน dict: {id_col, out_col, start_row, id_count, rows, header}  หรือ None ถ้าหาไม่พบ
+    - id_col  : คอลัมน์ที่มีเลข 13 หลักมากที่สุด (ชนะด้วยคำใบ้หัวคอลัมน์)
+    - out_col : คอลัมน์เขียนผล — เลือกจากหัวคอลัมน์ที่สื่อถึง 'ผล/คดี' ก่อน,
+                ไม่งั้นใช้คอลัมน์ว่างถัดจากคอลัมน์เลขบัตร
+    - start_row: 2 ถ้าแถวแรกเป็นหัวตาราง, 1 ถ้าแถวแรกเป็นข้อมูลเลย
+    """
+    import openpyxl
+    from openpyxl.utils import get_column_letter
+
+    wb = openpyxl.load_workbook(path, read_only=True, data_only=True)
+    try:
+        ws = wb[sheet] if sheet else wb.active
+        max_col = min(ws.max_column or 1, 60)
+        header_vals = {}
+        exact13 = {}   # col -> จำนวนเซลล์ที่เป็นเลข 13 หลักพอดี
+        idlike = {}    # col -> จำนวนเซลล์ตัวเลขยาว 9–13 หลัก (เผื่อเลขศูนย์นำหาย)
+        filled = {}    # col -> จำนวนเซลล์ที่มีค่า (แถวข้อมูล)
+        r_idx = 0
+        for row in ws.iter_rows(min_row=1, max_row=sample_rows + 1, max_col=max_col):
+            r_idx += 1
+            if r_idx == 1:
+                for ci, cell in enumerate(row, start=1):
+                    header_vals[ci] = "" if cell.value is None else str(cell.value).strip()
+                continue
+            for ci, cell in enumerate(row, start=1):
+                if cell.value is None or str(cell.value).strip() == "":
+                    continue
+                col = ci
+                filled[col] = filled.get(col, 0) + 1
+                d = _digits_only(cell.value)
+                if len(d) == 13:
+                    exact13[col] = exact13.get(col, 0) + 1
+                if 9 <= len(d) <= 13:
+                    idlike[col] = idlike.get(col, 0) + 1
+    finally:
+        wb.close()
+
+    # เลือกคอลัมน์เลขบัตร: นับเลข 13 หลักเป็นหลัก, ไม่มีเลยค่อยใช้ 9–13 หลัก
+    metric = exact13 if exact13 else idlike
+    if not metric:
+        return None
+    best_col, best_score = None, -1
+    for col, cnt in metric.items():
+        score = cnt
+        hv = (header_vals.get(col, "") or "").lower()
+        if any(h in hv for h in ID_HEADER_HINTS):
+            score += 100000
+        if score > best_score:
+            best_score, best_col = score, col
+    if best_col is None:
+        return None
+
+    # แถวเริ่ม: ถ้าหัวคอลัมน์ (แถว 1) ของคอลัมน์นั้นไม่ใช่เลข 13 หลัก ถือว่าเป็นหัวตาราง
+    hdr_digits = _digits_only(header_vals.get(best_col, ""))
+    start_row = 1 if len(hdr_digits) == 13 else 2
+
+    # คอลัมน์เขียนผล
+    out_col = _pick_out_col(best_col, max_col, header_vals, filled)
+
+    signature, headers = _make_signature(header_vals)
+
+    return {
+        "id_col": get_column_letter(best_col),
+        "out_col": get_column_letter(out_col),
+        "start_row": start_row,
+        "id_count": exact13.get(best_col, 0),
+        "rows": filled.get(best_col, 0),
+        "header": header_vals.get(best_col, ""),
+        "signature": signature,
+        "headers": headers,
+    }
+
+
+def _process_row(page, ws, row, id_col, out_col, no_year):
+    """Process one row. Returns ('ok'|'skip'|'error', detail_str)."""
+    cell_b = ws.cell(row=row, column=id_col)
+    raw = cell_b.value
+    if raw is None or str(raw).strip() == "":
+        return "end", ""
+
+    cell_f = ws.cell(row=row, column=out_col)
+    if cell_f.value is not None and str(cell_f.value).strip() != "":
+        return "skip", ""
+
+    normalized, padded, invalid = normalize_id(raw)
+    if invalid:
+        return "skip", f"ใช้ไม่ได้ {raw!r}"
+
+    if padded:
+        cell_b.fill = YELLOW
+        cell_b.value = normalized
+
+    cases = search_one_id(page, normalized)
+
+    kept = [c for c in cases if not c.get("skip")]
+
+    # RED: ถ้า id ที่ระบบคืนมา (ในตาราง) ต่างจากเลขที่ค้น แม้แต่แถวเดียว
+    any_diff = any(
+        c.get("table_id") and re.sub(r"\D", "", c["table_id"]) not in ("", normalized)
+        for c in cases
+    )
+    if any_diff:
+        cell_b.fill = RED
+
+    if kept:
+        def fmt(i, c):
+            charge = c.get("charge", "").strip() or "(ไม่ระบุข้อหา)"
+            if no_year:
+                return f"คดีที่{i+1} {charge}"
+            year = c.get("year", "").strip()
+            return f"คดีที่{i+1} {charge} ปี{year}"
+        parts = [fmt(i, c) for i, c in enumerate(kept)]
+        ws.cell(row=row, column=out_col).value = "/ ".join(parts)
+        return "ok", f"พบ {len(kept)} คดี"
+    else:
+        ws.cell(row=row, column=out_col).value = " - "
+        return "ok", "ไม่พบคดี"
+
+
+def process_file(page, job):
+    xlsx = Path(job["path"]).resolve()
+    if not xlsx.exists():
+        print(f"[!] ข้าม: ไม่พบไฟล์ {xlsx}")
+        return
+    id_col = col_letter_to_num(job.get("id_col", "B"))
+    out_col = col_letter_to_num(job.get("out_col", "F"))
+    no_year = bool(job.get("no_year", False))
+    start_row = int(job.get("start_row", 2))
+    end_row = job.get("end_row")
+    end_row = int(end_row) if end_row is not None else None
+    sheet = job.get("sheet")
+
+    wb = openpyxl.load_workbook(xlsx)
+    ws = wb[sheet] if sheet else wb.active
+
+    print("\n" + "=" * 60)
+    print(f"ไฟล์: {xlsx.name}")
+    range_str = f"start_row={start_row}" + (f"  end_row={end_row}" if end_row else "")
+    print(f"  id_col={job.get('id_col','B')}  out_col={job.get('out_col','F')}  no_year={no_year}  {range_str}")
+    print("=" * 60)
+
+    retry_only = bool(job.get("retry_only", False))
+
+    if retry_only:
+        # Mode: process only rows whose F starts with "ERROR"
+        target_rows = []
+        r = start_row
+        while True:
+            if end_row is not None and r > end_row:
+                break
+            b = ws.cell(row=r, column=id_col).value
+            if b is None or str(b).strip() == "":
+                break
+            f = ws.cell(row=r, column=out_col).value
+            if f and str(f).strip().startswith("ERROR"):
+                target_rows.append(r)
+            r += 1
+        print(f"[retry-only] พบ {len(target_rows)} แถวที่ต้อง retry")
+
+        processed = 0
+        still_error = []
+        for r in target_rows:
+            # Clear the error marker first so _process_row treats it as fresh
+            ws.cell(row=r, column=out_col).value = None
+            b = ws.cell(row=r, column=id_col).value
+            print(f"[{r}] retry {str(b).strip()[:13]}", end=" ... ", flush=True)
+            try:
+                status, msg = _process_row(page, ws, r, id_col, out_col, no_year)
+                print(msg if status == "ok" else f"({status}) {msg}")
+                if status == "ok":
+                    processed += 1
+            except Exception as e:
+                err_msg = f"ERROR: {str(e)[:100]}"
+                ws.cell(row=r, column=out_col).value = err_msg
+                print(err_msg[:90])
+                still_error.append(r)
+            if processed and processed % 5 == 0:
+                save_workbook(wb, xlsx)
+            sleep_range(1.0, 2.5)
+        final = save_workbook(wb, xlsx)
+        print(f"จบ retry — สำเร็จ {processed}, ยัง ERROR {len(still_error)} → {final}")
+        if still_error:
+            print(f"   แถว ERROR เหลือ: {still_error}")
+        return
+
+    # First pass: process all rows, collect errors
+    row = start_row
+    processed = 0
+    skipped = 0
+    error_rows = []
+    while True:
+        if end_row is not None and row > end_row:
+            break
+        cell_b = ws.cell(row=row, column=id_col)
+        raw = cell_b.value
+        if raw is None or str(raw).strip() == "":
+            break
+        cell_f = ws.cell(row=row, column=out_col)
+        f_val = str(cell_f.value).strip() if cell_f.value else ""
+        if f_val and not f_val.startswith("ERROR"):
+            skipped += 1
+            row += 1
+            continue
+        if f_val.startswith("ERROR"):
+            cell_f.value = None  # clear so we retry
+
+        print(f"[{row}] ค้น {str(raw).strip()[:13]}", end=" ... ", flush=True)
+        try:
+            status, msg = _process_row(page, ws, row, id_col, out_col, no_year)
+            if status == "ok":
+                print(msg)
+                processed += 1
+            elif status == "skip":
+                print(f"ข้าม ({msg})")
+            elif status == "end":
+                break
+        except Exception as e:
+            err_msg = f"ERROR: {str(e)[:100]}"
+            ws.cell(row=row, column=out_col).value = err_msg
+            print(err_msg[:90])
+            error_rows.append(row)
+            save_workbook(wb, xlsx)
+            sleep_range(2, 4)
+
+        if processed and processed % 5 == 0:
+            save_workbook(wb, xlsx)
+        sleep_range(1.0, 2.5)
+        row += 1
+
+    save_workbook(wb, xlsx)
+
+    # Retry pass for errored rows
+    if error_rows:
+        print(f"\n--- รอบ retry — {len(error_rows)} แถว ---")
+        still_error = []
+        for r in error_rows:
+            ws.cell(row=r, column=out_col).value = None
+            print(f"[{r}] retry", end=" ... ", flush=True)
+            try:
+                status, msg = _process_row(page, ws, r, id_col, out_col, no_year)
+                print(msg if status == "ok" else f"({status}) {msg}")
+                if status == "ok":
+                    processed += 1
+            except Exception as e:
+                err_msg = f"ERROR: {str(e)[:100]}"
+                ws.cell(row=r, column=out_col).value = err_msg
+                print(err_msg[:90])
+                still_error.append(r)
+            sleep_range(1.5, 3.0)
+        save_workbook(wb, xlsx)
+        if still_error:
+            print(f"[!] ยังมี {len(still_error)} แถวที่ทำไม่สำเร็จ: {still_error}")
+
+    final = save_workbook(wb, xlsx)
+    print(f"จบไฟล์ — ประมวลผล {processed} แถว, ข้าม {skipped} แถว → {final}")
+
+
+# ยึด queue.json ไว้ที่ชั้นข้อมูลของ backend เสมอ (ไม่ขึ้นกับ cwd ที่รัน)
+try:
+    import sys as _sys
+    _sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from config import QUEUE_PATH as _QP
+    DEFAULT_QUEUE = str(_QP)
+except Exception:
+    DEFAULT_QUEUE = str(Path(__file__).resolve().parent / "data" / "queue.json")
+
+
+def load_queue(path=DEFAULT_QUEUE):
+    p = Path(path)
+    if not p.exists():
+        return []
+    try:
+        return json.loads(p.read_text(encoding="utf-8"))
+    except Exception:
+        return []
+
+
+def save_queue(jobs, path=DEFAULT_QUEUE):
+    Path(path).write_text(
+        json.dumps(jobs, ensure_ascii=False, indent=2), encoding="utf-8"
+    )
+
+
+def _ask(label, default=""):
+    s = input(f"{label}{' ['+default+']' if default else ''}: ").strip()
+    return s or default
+
+
+def make_job_from_path(path, interactive=True):
+    """สร้าง job dict จาก path — ถามค่าจากผู้ใช้ถ้า interactive"""
+    job = {"path": str(Path(path).resolve()).replace("\\", "/")}
+    if interactive:
+        print(f"\nไฟล์: {Path(path).name}")
+        job["id_col"] = _ask("  คอลัมน์เลขบัตร", "B").upper()
+        job["out_col"] = _ask("  คอลัมน์เขียนผล", "F").upper()
+        ny = _ask("  ไม่ใส่ปี? (y/N)", "N").lower()
+        job["no_year"] = ny.startswith("y")
+        sr = _ask("  start_row", "2")
+        try:
+            job["start_row"] = int(sr)
+        except ValueError:
+            job["start_row"] = 2
+        er = _ask("  end_row (Enter=สุดไฟล์)", "")
+        if er:
+            try:
+                job["end_row"] = int(er)
+            except ValueError:
+                pass
+    else:
+        job["id_col"] = "B"
+        job["out_col"] = "F"
+        job["no_year"] = False
+    return job
+
+
+def _suggest_similar(missing_path):
+    """แนะนำไฟล์ที่ขึ้นต้นเหมือนกันในโฟลเดอร์เดียวกัน"""
+    try:
+        target = Path(missing_path)
+        folder = target.parent
+        if not folder.exists():
+            return []
+        stem_prefix = target.stem[:15]  # ตัด 15 ตัวแรกของชื่อ
+        cand = []
+        for f in folder.iterdir():
+            if f.suffix.lower() == ".xlsx" and f.stem.startswith(stem_prefix):
+                cand.append(f)
+        return cand[:5]
+    except Exception:
+        return []
+
+
+def cmd_add(paths, queue_path=DEFAULT_QUEUE, interactive=True):
+    """เพิ่มไฟล์เข้าคิว — ข้ามไฟล์ที่ไม่มีอยู่จริง / ไม่ใช่ .xlsx"""
+    jobs = load_queue(queue_path)
+    added = 0
+    for p in paths:
+        pp = Path(p)
+        if not pp.exists():
+            print(f"[!] ไม่พบไฟล์: {p}")
+            sugg = _suggest_similar(p)
+            if sugg:
+                print("    ใกล้เคียง:")
+                for s in sugg:
+                    print(f"      {s}")
+            continue
+        if pp.suffix.lower() != ".xlsx":
+            print(f"[!] ไม่ใช่ .xlsx: {p}")
+            continue
+        # กันซ้ำ
+        norm = str(pp.resolve()).replace("\\", "/")
+        if any(str(Path(j["path"]).resolve()).replace("\\", "/") == norm for j in jobs):
+            print(f"[!] มีในคิวแล้ว: {pp.name}")
+            continue
+        jobs.append(make_job_from_path(pp, interactive=interactive))
+        added += 1
+    save_queue(jobs, queue_path)
+    print(f"\nเพิ่ม {added} ไฟล์ — คิวรวม {len(jobs)} ไฟล์")
+
+
+def cmd_list(queue_path=DEFAULT_QUEUE):
+    jobs = load_queue(queue_path)
+    if not jobs:
+        print("คิวว่างเปล่า")
+        return
+    print(f"คิวมี {len(jobs)} ไฟล์:")
+    for i, j in enumerate(jobs, 1):
+        ny = "no-year" if j.get("no_year") else "with-year"
+        rng = ""
+        if j.get("start_row") or j.get("end_row"):
+            rng = f" [{j.get('start_row',2)}-{j.get('end_row','end')}]"
+        print(f"  {i}. {Path(j['path']).name}  ({j.get('id_col','B')}→{j.get('out_col','F')}, {ny}){rng}")
+
+
+def cmd_clear(queue_path=DEFAULT_QUEUE):
+    save_queue([], queue_path)
+    print("ล้างคิวเรียบร้อย")
+
+
+def cmd_remove(idx_list, queue_path=DEFAULT_QUEUE):
+    jobs = load_queue(queue_path)
+    n = len(jobs)
+    keep = [j for i, j in enumerate(jobs, 1) if i not in idx_list]
+    save_queue(keep, queue_path)
+    print(f"ลบ {n - len(keep)} ไฟล์ — เหลือ {len(keep)} ไฟล์")
+
+
+def prompt_add_files(queue_path=DEFAULT_QUEUE):
+    """เมนูเพิ่มไฟล์แบบโต้ตอบ — ใช้ตอนคิวว่าง"""
+    print("\nคิวว่างเปล่า — เพิ่มไฟล์ก่อน")
+    paths = []
+    while True:
+        s = input("ลากไฟล์ .xlsx มาวางที่นี่ (หรือพิมพ์พาธ) — Enter ว่างเพื่อจบ: ").strip()
+        if not s:
+            break
+        # ลาก-วาง บน Windows ใส่ "" ครอบ
+        s = s.strip('"').strip("'")
+        paths.append(s)
+    if paths:
+        cmd_add(paths, queue_path, interactive=True)
+
+
+def parse_selection(text, n):
+    """แปลงข้อความเลือก เช่น '1,3' '2-3' 'all' -> list ของ index (1-based) ที่ถูกต้อง"""
+    text = (text or "").strip().lower()
+    if text in ("", "all", "a", "*"):
+        return list(range(1, n + 1))
+    picked = []
+    for part in text.replace(" ", "").split(","):
+        if not part:
+            continue
+        if "-" in part:
+            try:
+                lo, hi = part.split("-", 1)
+                lo, hi = int(lo), int(hi)
+                picked.extend(range(min(lo, hi), max(lo, hi) + 1))
+            except ValueError:
+                continue
+        else:
+            try:
+                picked.append(int(part))
+            except ValueError:
+                continue
+    # เก็บเฉพาะที่อยู่ในช่วง และไม่ซ้ำ เรียงลำดับ
+    seen = []
+    for i in picked:
+        if 1 <= i <= n and i not in seen:
+            seen.append(i)
+    return seen
+
+
+def select_jobs(jobs, select_arg):
+    """แสดงเมนูเลือกไฟล์ในคิว แล้วคืน jobs เฉพาะที่เลือก"""
+    n = len(jobs)
+    if n <= 1:
+        return jobs
+
+    print("\n" + "=" * 60)
+    print("ไฟล์ในคิว:")
+    for i, j in enumerate(jobs, 1):
+        rng = ""
+        if j.get("start_row") or j.get("end_row"):
+            rng = f"  [แถว {j.get('start_row', 2)}-{j.get('end_row', 'สุดไฟล์')}]"
+        print(f"  {i}. {Path(j['path']).name}{rng}")
+    print("=" * 60)
+
+    if select_arg is not None:
+        chosen = parse_selection(select_arg, n)
+    else:
+        print("เลือกไฟล์ที่จะรัน:  เช่น  1  |  1,3  |  2-3  |  all")
+        raw = input("พิมพ์ตัวเลือก (Enter = ทั้งหมด): ").strip()
+        chosen = parse_selection(raw, n)
+
+    if not chosen:
+        print("[!] ไม่ได้เลือกไฟล์ที่ถูกต้อง — ใช้ทั้งหมด")
+        chosen = list(range(1, n + 1))
+
+    print("จะรันไฟล์: " + ", ".join(str(c) for c in chosen))
+    return [jobs[i - 1] for i in chosen]
+
+
+def main():
+    parser = argparse.ArgumentParser()
+    parser.add_argument("excel_path", nargs="?", default=None)
+    parser.add_argument("--queue", default=None, help="path ของ queue.json")
+    parser.add_argument("--start-row", type=int, default=2)
+    parser.add_argument("--end-row", type=int, default=None, help="แถวสุดท้ายที่ทำ (รวม)")
+    parser.add_argument("--sheet", default=None)
+    parser.add_argument("--id-col", default="B")
+    parser.add_argument("--out-col", default="F")
+    parser.add_argument("--no-year", action="store_true")
+    parser.add_argument("--retry-errors", action="store_true", help="ทำเฉพาะแถวที่ F ขึ้นต้น ERROR")
+    parser.add_argument("--select", default=None,
+                        help="เลือกไฟล์ในคิว เช่น 1 / 1,3 / 2-3 / all (ไม่ใส่=ถามตอนรัน)")
+    parser.add_argument("--add", nargs="*", metavar="FILE", default=None,
+                        help="เพิ่มไฟล์เข้าคิว (ไม่ใส่ไฟล์ = ถามทีละไฟล์)")
+    parser.add_argument("--list", action="store_true", help="แสดงรายการในคิวแล้วจบ")
+    parser.add_argument("--clear-queue", action="store_true", help="ล้างคิวแล้วจบ")
+    parser.add_argument("--remove", default=None,
+                        help="ลบไฟล์ในคิวตาม index เช่น 2 หรือ 1,3 หรือ 2-3")
+    args = parser.parse_args()
+
+    # คำสั่งจัดการคิว — ทำแล้วจบ ไม่เปิด browser
+    if args.list:
+        cmd_list(args.queue or DEFAULT_QUEUE)
+        return
+    if args.clear_queue:
+        cmd_clear(args.queue or DEFAULT_QUEUE)
+        return
+    if args.remove:
+        n = len(load_queue(args.queue or DEFAULT_QUEUE))
+        idx = parse_selection(args.remove, n)
+        cmd_remove(idx, args.queue or DEFAULT_QUEUE)
+        return
+    if args.add is not None:
+        if args.add:
+            cmd_add(args.add, args.queue or DEFAULT_QUEUE, interactive=True)
+        else:
+            prompt_add_files(args.queue or DEFAULT_QUEUE)
+        return
+
+    if args.queue:
+        jobs = load_queue(args.queue)
+        if not jobs:
+            prompt_add_files(args.queue)
+            jobs = load_queue(args.queue)
+            if not jobs:
+                sys.exit("คิวยังว่าง — เลิก")
+        if args.retry_errors:
+            for j in jobs:
+                j["retry_only"] = True
+        jobs = select_jobs(jobs, args.select)
+    elif args.excel_path:
+        jobs = [{
+            "path": args.excel_path,
+            "id_col": args.id_col,
+            "out_col": args.out_col,
+            "no_year": args.no_year,
+            "start_row": args.start_row,
+            "end_row": args.end_row,
+            "sheet": args.sheet,
+            "retry_only": args.retry_errors,
+        }]
+    else:
+        sys.exit("ต้องระบุไฟล์ Excel หรือ --queue queue.json")
+
+    with sync_playwright() as p:
+        ctx = launch_browser(p)
+        page = ctx.pages[0] if ctx.pages else ctx.new_page()
+        page.goto(SEARCH_URL)
+
+        print("\n" + "=" * 60)
+        print("รอให้คุณ login ในเบราว์เซอร์ที่เพิ่งเปิด")
+        print(f"จะประมวลผล {len(jobs)} ไฟล์:")
+        for i, j in enumerate(jobs, 1):
+            print(f"  {i}. {Path(j['path']).name}")
+        input("เมื่อพร้อมแล้ว กด Enter เพื่อเริ่ม...")
+
+        for i, job in enumerate(jobs, 1):
+            print(f"\n>>> ไฟล์ {i}/{len(jobs)}")
+            try:
+                process_file(page, job)
+            except KeyboardInterrupt:
+                print("\n[Ctrl+C] หยุดการทำงาน")
+                break
+            except Exception as e:
+                print(f"[!] ไฟล์นี้เกิดข้อผิดพลาด: {e}")
+
+        print("\nเสร็จทั้งคิว")
+        ctx.close()
+
+
+if __name__ == "__main__":
+    main()

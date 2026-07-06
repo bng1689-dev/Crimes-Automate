@@ -1,0 +1,29 @@
+# ===== ข้อมูลส่วนตัว / ความลับ — ห้ามขึ้น GitHub เด็ดขาด =====
+# data.db (บัญชี, ประวัติค้น, เลขบัตรประชาชนจริง), config.json, queue.json
+app/backend/data/
+# ไฟล์ Excel ที่อัปโหลด (มีเลขบัตรประชาชน)
+app/backend/uploads/
+*.db
+*.db-wal
+*.db-shm
+
+# ===== ไฟล์ขนาดใหญ่ (แจกเป็นชุดติดตั้ง ไม่เก็บใน git) =====
+# Python ฝังในตัว (~146MB)
+runtime/
+# Chromium ที่แถมมา (~420MB)
+browsers/
+# ชุด zip ที่ build (~236MB)
+dist/
+# staging ระหว่าง build
+build/
+*.zip
+
+# ===== ใบรับรอง / ของที่ generate =====
+CRIMES-AUTO-cert.cer
+
+# ===== แคช / ชั่วคราว =====
+__pycache__/
+*.pyc
+*.pyo
+.claude/
+*.backup-*.db

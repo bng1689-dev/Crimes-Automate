@@ -1,0 +1,1748 @@
+<!DOCTYPE html>
+<html lang="th">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>CRIMES AUTO</title>
+<style>
+:root{
+  --bg:#05070f; --bg2:#0a0f1e; --panel:#0d1424; --panel2:#121b30;
+  --line:#1d2b46; --txt:#e9f1ff; --mut:#8296bf; --mut2:#586a92;
+  --acc:#00e5ff; --acc2:#ff2e97; --acc3:#a855f7;
+  --grad:linear-gradient(135deg,#00e5ff,#a855f7 55%,#ff2e97);
+  --green:#22e39a; --red:#ff4d6d; --amber:#ffb020; --gray:#5a6b88;
+  --radius:12px; --shadow:0 10px 40px rgba(0,0,0,.5);
+}
+*{box-sizing:border-box;margin:0;padding:0}
+body{font-family:"Segoe UI","Sarabun",system-ui,sans-serif;color:var(--txt);font-size:14px;
+  background:
+    linear-gradient(rgba(0,229,255,.028) 1px,transparent 1px) 0 0/44px 44px,
+    linear-gradient(90deg,rgba(0,229,255,.028) 1px,transparent 1px) 0 0/44px 44px,
+    radial-gradient(1200px 620px at 82% -12%,rgba(168,85,247,.12),transparent),
+    radial-gradient(1000px 560px at -5% 108%,rgba(255,46,151,.08),transparent),
+    var(--bg);
+  background-attachment:fixed}
+.hidden{display:none!important}
+.muted{color:var(--mut)}
+.link{color:var(--acc2);cursor:pointer;text-decoration:underline}
+.err{background:rgba(239,68,68,.12);color:#fca5a5;padding:9px 12px;border-radius:9px;margin:10px 0;border:1px solid rgba(239,68,68,.3);font-size:13px}
+.hint{color:var(--mut);font-size:12.5px;margin-top:8px;min-height:16px}
+
+/* ---------- login ---------- */
+.login-body{display:grid;place-items:center;min-height:100vh;
+  background:radial-gradient(900px 500px at 50% -10%,rgba(59,130,246,.18),transparent),var(--bg)}
+.login-card{width:380px;max-width:92vw;background:var(--panel);border:1px solid var(--line);
+  border-radius:18px;padding:30px;box-shadow:var(--shadow)}
+.login-card h2{margin:18px 0 4px;font-size:20px}
+.login-foot{margin-top:18px;color:var(--mut2);font-size:12px;text-align:center}
+
+/* ---------- brand ---------- */
+.brand{display:flex;align-items:center;gap:12px}
+.brand-mark{width:44px;height:44px;border-radius:12px;background:#0c1626;border:1px solid var(--line);
+  display:grid;place-items:center;box-shadow:0 6px 18px rgba(34,211,238,.18)}
+.brand-mark svg{width:28px;height:28px;display:block}
+.brand-title{font-weight:700;font-size:17px;letter-spacing:.3px}
+.brand-sub{color:var(--mut);font-size:12px}
+
+/* ---------- form ---------- */
+.field{width:100%;background:var(--bg2);border:1px solid var(--line);color:var(--txt);
+  padding:11px 13px;border-radius:10px;margin-top:10px;font-size:14px;outline:none;transition:.15s}
+.field:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(59,130,246,.15)}
+.field-sm{background:var(--bg2);border:1px solid var(--line);color:var(--txt);padding:8px 11px;border-radius:9px;font-size:13px;outline:none}
+.btn-primary{width:100%;margin-top:14px;background:var(--grad);color:#021019;font-weight:700;
+  border:none;padding:12px;border-radius:10px;cursor:pointer;font-size:14px;transition:.15s}
+.btn-primary:hover{filter:brightness(1.08);transform:translateY(-1px)}
+.btn-ghost{background:transparent;border:1px solid var(--line);color:var(--txt);padding:9px 14px;border-radius:9px;cursor:pointer;font-size:13px}
+.btn-ghost:hover{border-color:var(--acc);background:rgba(59,130,246,.08)}
+.btn-danger{background:rgba(239,68,68,.15);border:1px solid rgba(239,68,68,.4);color:#fca5a5;padding:9px 14px;border-radius:9px;cursor:pointer;font-size:13px}
+.btn-danger:hover{background:rgba(239,68,68,.25)}
+
+/* ---------- layout ---------- */
+.app{display:grid;grid-template-columns:240px 1fr;min-height:100vh}
+.sidebar{background:linear-gradient(180deg,var(--bg2),var(--bg));border-right:1px solid var(--line);
+  padding:22px 16px;display:flex;flex-direction:column;gap:24px;position:sticky;top:0;height:100vh}
+.nav{display:flex;flex-direction:column;gap:4px}
+.nav-item{display:flex;align-items:center;gap:11px;background:transparent;border:none;color:var(--mut);
+  text-align:left;padding:11px 13px;border-radius:10px;cursor:pointer;font-size:14px;transition:.15s;font-family:inherit}
+.nav-item .ic{width:18px;text-align:center;opacity:.9}
+.nav-item:hover{background:var(--panel);color:var(--txt)}
+.nav-item.active{background:var(--panel2);color:#fff;box-shadow:inset 3px 0 0 var(--acc)}
+.side-foot{margin-top:auto;border-top:1px solid var(--line);padding-top:14px}
+.acct{font-size:12px;color:var(--mut);margin-bottom:8px;word-break:break-word}
+.logout{color:var(--mut2);font-size:12.5px;text-decoration:none}
+.logout:hover{color:var(--red)}
+
+.main{padding:24px 30px;max-width:1280px}
+.vh{display:flex;align-items:center;justify-content:space-between;margin-bottom:20px;gap:14px}
+.vh h1{font-size:23px;font-weight:700}
+.vh-sub{color:var(--mut);font-size:13px}
+
+/* ---------- tiles ---------- */
+.tiles{display:grid;grid-template-columns:repeat(4,1fr);gap:16px;margin-bottom:20px}
+.tile{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);
+  padding:18px;display:flex;align-items:center;gap:14px;box-shadow:var(--shadow)}
+.tile-ic{width:46px;height:46px;border-radius:12px;display:grid;place-items:center;font-size:20px;font-weight:700;flex-shrink:0}
+.tile-ic.blue{background:rgba(59,130,246,.15);color:#60a5fa}
+.tile-ic.green{background:rgba(34,197,94,.15);color:#4ade80}
+.tile-ic.gray{background:rgba(100,116,139,.18);color:#94a3b8}
+.tile-ic.red{background:rgba(239,68,68,.15);color:#f87171}
+.tile-ic.amber{background:rgba(245,158,11,.15);color:#fbbf24}
+.tile-n{font-size:26px;font-weight:700;line-height:1}
+.tile-l{color:var(--mut);font-size:12.5px;margin-top:5px}
+
+/* ---------- cards ---------- */
+.grid2{display:grid;grid-template-columns:1fr 1fr;gap:18px;margin-bottom:18px}
+.card{background:var(--panel);border:1px solid var(--line);border-radius:var(--radius);padding:18px;box-shadow:var(--shadow)}
+.card-h{font-weight:600;font-size:14.5px;margin-bottom:14px;color:#cdd9ee}
+.chart{height:220px}
+
+/* ---------- dropzone ---------- */
+.dropzone{border:2px dashed var(--line);border-radius:12px;padding:26px;text-align:center;color:var(--mut);transition:.15s;cursor:pointer}
+.dropzone.drag{border-color:var(--acc2);background:rgba(34,211,238,.06);color:var(--txt)}
+.dz-ic{font-size:30px;margin-bottom:8px;color:var(--acc2)}
+.cfg{display:grid;grid-template-columns:1fr 1fr;gap:10px;margin-top:14px}
+.cfg label{display:flex;flex-direction:column;gap:5px;font-size:12px;color:var(--mut)}
+.cfg input:not([type=checkbox]){background:var(--bg2);border:1px solid var(--line);color:var(--txt);padding:8px 10px;border-radius:8px;outline:none}
+.cfg .chk{flex-direction:row;align-items:center;gap:8px;grid-column:span 2}
+
+/* ---------- queue ---------- */
+.queue{display:flex;flex-direction:column;gap:8px;min-height:60px;max-height:260px;overflow:auto}
+.qitem{display:flex;align-items:center;gap:10px;background:var(--bg2);border:1px solid var(--line);border-radius:10px;padding:10px 12px}
+.qitem .qname{flex:1;font-size:13px;word-break:break-all}
+.qitem .qmeta{color:var(--mut2);font-size:11.5px}
+.qitem .qdl-btn{display:inline-flex;align-items:center;gap:6px;
+  font-size:12.5px;font-weight:700;padding:7px 14px;border-radius:8px;
+  text-decoration:none;white-space:nowrap;flex-shrink:0}
+.qitem .qdl-green{background:rgba(34,197,94,.18);color:#4ade80;
+  border:1px solid rgba(34,197,94,.45);animation:glow-green 1.8s ease-in-out infinite}
+.qitem .qdl-green:hover{background:rgba(34,197,94,.32);border-color:#4ade80;color:#86efac}
+@keyframes glow-green{
+  0%,100%{box-shadow:0 0 4px rgba(34,197,94,.3)}
+  50%{box-shadow:0 0 14px rgba(34,197,94,.6),0 0 28px rgba(34,197,94,.25)}
+}
+.qitem .qdl-red{background:rgba(239,68,68,.15);color:#f87171;
+  border:1px solid rgba(239,68,68,.4);animation:glow-red 1.8s ease-in-out infinite}
+.qitem .qdl-red:hover{background:rgba(239,68,68,.28);border-color:#f87171;color:#fca5a5}
+@keyframes glow-red{
+  0%,100%{box-shadow:0 0 4px rgba(239,68,68,.3)}
+  50%{box-shadow:0 0 14px rgba(239,68,68,.6),0 0 28px rgba(239,68,68,.25)}
+}
+.qitem .qx{color:var(--mut2);cursor:pointer;font-size:16px;padding:0 4px}
+.qitem .qx:hover{color:var(--red)}
+.qempty{color:var(--mut2);text-align:center;padding:18px;font-size:13px}
+.row-actions{display:flex;gap:10px;margin-top:14px;align-items:center;flex-wrap:wrap}
+.row-actions .field-sm{flex:1;min-width:160px}
+
+/* ---------- live log ---------- */
+.log{background:#060a12;border:1px solid var(--line);border-radius:10px;padding:14px;height:240px;overflow:auto;
+  font-family:"Cascadia Code",Consolas,monospace;font-size:12px;color:#9fb4d4;white-space:pre-wrap;line-height:1.7}
+
+/* ---------- run banner ---------- */
+.run-banner{display:flex;align-items:center;justify-content:space-between;gap:16px;background:linear-gradient(135deg,rgba(59,130,246,.14),rgba(34,211,238,.08));
+  border:1px solid rgba(59,130,246,.35);border-radius:var(--radius);padding:14px 18px;margin-bottom:20px}
+.rb-left{display:flex;align-items:center;gap:13px}
+.rb-dot{width:11px;height:11px;border-radius:50%;background:var(--acc2);box-shadow:0 0 0 0 rgba(34,211,238,.6);animation:pulse 1.6s infinite}
+@keyframes pulse{0%{box-shadow:0 0 0 0 rgba(34,211,238,.5)}70%{box-shadow:0 0 0 10px rgba(34,211,238,0)}100%{box-shadow:0 0 0 0 rgba(34,211,238,0)}}
+.rb-title{font-weight:700;font-size:14px}
+.rb-msg{color:var(--mut);font-size:12.5px;margin-top:2px}
+.rb-right{display:flex;align-items:center;gap:12px}
+.rb-prog{width:180px;height:8px;background:var(--bg2);border-radius:6px;overflow:hidden}
+.rb-bar{height:100%;width:0;background:var(--grad);transition:width .4s}
+.rb-num{font-size:12.5px;color:var(--mut);min-width:64px;text-align:right}
+
+/* ---------- activity & tables ---------- */
+.activity{display:flex;flex-direction:column;gap:9px;max-height:220px;overflow:auto}
+.act-row{display:flex;align-items:center;gap:10px;font-size:12.5px;padding:7px 0;border-bottom:1px solid var(--line)}
+.act-row:last-child{border:none}
+.badge{font-size:11px;padding:2px 8px;border-radius:20px;font-weight:600}
+.b-found{background:rgba(34,197,94,.15);color:#4ade80}
+.b-none{background:rgba(100,116,139,.18);color:#94a3b8}
+.b-err{background:rgba(239,68,68,.15);color:#f87171}
+.b-amber{background:rgba(245,158,11,.18);color:#fbbf24}
+.tablewrap{overflow:auto;max-height:440px}
+table{width:100%;border-collapse:collapse;font-size:12.5px}
+th,td{text-align:left;padding:9px 11px;border-bottom:1px solid var(--line)}
+th{color:var(--mut);font-weight:600;position:sticky;top:0;background:var(--panel)}
+td.num{text-align:right;font-variant-numeric:tabular-nums}
+
+/* ---------- settings ---------- */
+.set-row{display:flex;flex-direction:column;gap:6px;margin-bottom:14px;font-size:13px;color:var(--mut)}
+.sec-note{margin-top:16px;color:var(--mut2);font-size:12px;background:var(--bg2);border:1px solid var(--line);border-radius:9px;padding:11px}
+
+/* bars */
+.bars{display:flex;align-items:flex-end;gap:6px;height:180px;padding-top:10px}
+.bar-col{flex:1;display:flex;flex-direction:column;align-items:center;gap:6px;min-width:0}
+.bar{width:60%;max-width:34px;background:var(--grad);border-radius:6px 6px 0 0;transition:height .5s;min-height:2px}
+.bar-x{font-size:10px;color:var(--mut2);white-space:nowrap;overflow:hidden;text-overflow:ellipsis;max-width:100%}
+.donut-wrap{display:flex;align-items:center;gap:22px}
+.legend{display:flex;flex-direction:column;gap:9px;font-size:13px}
+.legend-row{display:flex;align-items:center;gap:9px}
+.dot{width:11px;height:11px;border-radius:3px}
+
+/* ---------- step-by-step ---------- */
+.step-box{padding:14px 0;border-bottom:1px solid var(--line)}
+.step-box:last-child{border-bottom:none}
+.step-label{font-weight:600;font-size:14px;display:flex;align-items:center;gap:10px}
+.step-num{display:inline-grid;place-items:center;width:26px;height:26px;border-radius:50%;
+  background:var(--grad);color:#021019;font-size:13px;font-weight:800;flex-shrink:0}
+.step-disabled{opacity:.35;pointer-events:none}
+.step-done{opacity:.6}
+.step-done .step-num{background:var(--green)}
+.step-dropzone-disabled{opacity:.4;pointer-events:none}
+
+/* ---------- modal ---------- */
+.modal-overlay{position:fixed;inset:0;background:rgba(0,0,0,.6);display:grid;place-items:center;z-index:100;backdrop-filter:blur(4px)}
+.modal-box{background:var(--panel);border:1px solid var(--line);border-radius:16px;padding:28px;width:420px;max-width:92vw;box-shadow:0 20px 60px rgba(0,0,0,.5)}
+.modal-title{font-size:18px;font-weight:700;margin-bottom:16px}
+.modal-actions{display:flex;gap:12px;margin-top:16px;align-items:center}
+
+/* ---------- admin / billing ---------- */
+.btn-sm{padding:5px 12px!important;font-size:12px!important;margin:0!important;width:auto!important}
+.bill-amount{font-weight:700;color:#fbbf24}
+.bill-total-row{background:rgba(59,130,246,.08);border-top:2px solid var(--acc)}
+.bill-total-row td{padding:12px 11px}
+
+/* ---------- teams ---------- */
+.team-card{background:var(--bg2);border:1px solid var(--line);border-radius:12px;padding:16px;margin-bottom:14px}
+.team-header{display:flex;align-items:flex-start;justify-content:space-between;gap:12px;margin-bottom:12px}
+.team-name{font-weight:700;font-size:15px}
+.team-members-text{color:var(--mut);font-size:12.5px;margin-top:4px}
+.team-billing{display:flex;gap:20px;align-items:center;flex-wrap:wrap;padding:12px 0;border-top:1px solid var(--line);border-bottom:1px solid var(--line)}
+.team-stat{display:flex;flex-direction:column;gap:3px;font-size:13px}
+.team-stat b{font-size:16px}
+.team-per-person{color:#22d3ee}
+.team-per-person b{font-size:18px;color:#22d3ee}
+.team-detail-table{margin-top:12px;font-size:12.5px}
+.chk-row{display:flex;align-items:center;gap:10px;padding:7px 0;font-size:13px;border-bottom:1px solid var(--line);cursor:pointer}
+.chk-row:last-child{border:none}
+.chk-row input[type=checkbox]{width:16px;height:16px;accent-color:var(--acc)}
+
+/* ---------- คู่มือการใช้งาน ---------- */
+.manual-overlay .modal-box{width:820px;max-width:94vw;max-height:88vh;overflow:auto;padding:0}
+.manual-head{position:sticky;top:0;z-index:2;background:linear-gradient(135deg,rgba(59,130,246,.18),rgba(34,211,238,.10)),var(--panel);
+  border-bottom:1px solid var(--line);padding:20px 26px;display:flex;align-items:center;justify-content:space-between;gap:12px}
+.manual-head h2{font-size:19px;display:flex;align-items:center;gap:10px}
+.manual-body{padding:8px 26px 26px}
+.manual sec,.manual-sec{display:block;padding:16px 0;border-bottom:1px solid var(--line)}
+.manual-sec:last-child{border-bottom:none}
+.manual-sec h3{font-size:15.5px;color:#cdd9ee;margin-bottom:8px;display:flex;align-items:center;gap:8px}
+.manual-sec p{color:var(--mut);font-size:13.5px;line-height:1.85;margin:4px 0}
+.manual-sec ol,.manual-sec ul{margin:6px 0 6px 22px;color:var(--mut);font-size:13.5px;line-height:1.9}
+.manual-sec li{margin:3px 0}
+.manual-sec b,.manual-sec strong{color:var(--txt)}
+.manual-sec .kbd{background:var(--bg2);border:1px solid var(--line);border-radius:6px;padding:1px 7px;font-size:12.5px;color:#cbd5e1;white-space:nowrap}
+.manual-note{background:rgba(245,158,11,.10);border:1px solid rgba(245,158,11,.3);color:#fcd9a3;
+  border-radius:9px;padding:10px 13px;font-size:13px;line-height:1.7;margin-top:10px}
+.manual-tip{background:rgba(34,211,238,.08);border:1px solid rgba(34,211,238,.28);color:#a5e9f5;
+  border-radius:9px;padding:10px 13px;font-size:13px;line-height:1.7;margin-top:10px}
+
+@media(max-width:900px){.app{grid-template-columns:1fr}.sidebar{position:static;height:auto;flex-direction:row;flex-wrap:wrap}
+.tiles{grid-template-columns:1fr 1fr}.grid2{grid-template-columns:1fr}.nav{flex-direction:row;flex-wrap:wrap}}
+
+/* ================= Cyberpunk polish ================= */
+.remember-row{display:flex;align-items:center;gap:9px;margin-top:12px;font-size:12.5px;color:var(--mut);cursor:pointer;user-select:none}
+.remember-row input{width:16px;height:16px;accent-color:var(--acc);flex-shrink:0}
+/* ปุ่มดู/ซ่อนรหัสผ่าน */
+.pw-wrap{position:relative;margin-top:10px}
+.pw-wrap .field{margin-top:0;padding-right:46px;width:100%}
+.pw-eye{position:absolute;right:6px;top:50%;transform:translateY(-50%);background:transparent;border:none;
+  color:var(--mut);cursor:pointer;font-size:16px;line-height:1;padding:6px 8px;border-radius:8px}
+.pw-eye:hover{color:var(--acc);background:rgba(0,229,255,.08)}
+/* neon brand + headings */
+.brand-title{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 22px rgba(0,229,255,.25)}
+.brand-mark{box-shadow:0 0 20px rgba(0,229,255,.22),inset 0 0 14px rgba(168,85,247,.18)}
+.brand-sub{color:var(--acc);opacity:.65;letter-spacing:.5px}
+.vh h1{background:linear-gradient(90deg,#e9f1ff,#8ad9ff);-webkit-background-clip:text;background-clip:text;color:transparent;letter-spacing:.4px}
+/* sidebar */
+.sidebar{background:linear-gradient(180deg,rgba(10,15,30,.9),rgba(5,7,15,.9));backdrop-filter:blur(6px)}
+.nav-item.active{background:var(--panel2);color:#fff;box-shadow:inset 3px 0 0 var(--acc),0 0 22px rgba(0,229,255,.10)}
+.nav-item.active .ic{color:var(--acc)}
+/* tiles + cards neon */
+.tile,.card{transition:border-color .2s,box-shadow .2s,transform .2s}
+.tile:hover,.card:hover{border-color:rgba(0,229,255,.32);box-shadow:0 10px 40px rgba(0,0,0,.5),0 0 0 1px rgba(0,229,255,.14)}
+.tile-n{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent}
+.tile-ic{box-shadow:inset 0 0 12px rgba(0,229,255,.08)}
+.card-h{color:#cfe8ff;text-shadow:0 0 14px rgba(0,229,255,.12)}
+/* buttons neon */
+.btn-primary{box-shadow:0 0 18px rgba(0,229,255,.20)}
+.btn-primary:hover{box-shadow:0 0 26px rgba(0,229,255,.40),0 0 46px rgba(255,46,151,.18)}
+.btn-ghost:hover{border-color:var(--acc);background:rgba(0,229,255,.08);box-shadow:0 0 14px rgba(0,229,255,.15)}
+/* ปุ่มหลักสถานะปิดใช้งาน (เทา กดไม่ได้) */
+.btn-primary:disabled,.btn-primary[disabled]{background:var(--panel2)!important;color:var(--mut2)!important;cursor:not-allowed!important;filter:none!important;box-shadow:none!important;transform:none!important;opacity:.6}
+.btn-ghost:disabled,.btn-ghost[disabled]{opacity:.5;cursor:not-allowed;pointer-events:none}
+/* run banner + dot */
+.run-banner{background:linear-gradient(135deg,rgba(0,229,255,.10),rgba(168,85,247,.06));border-color:rgba(0,229,255,.30)}
+.rb-dot{background:var(--acc)}
+.rb-bar{box-shadow:0 0 12px rgba(0,229,255,.5)}
+/* login card glow */
+.login-card{box-shadow:0 0 70px rgba(0,229,255,.12),var(--shadow);border-color:rgba(0,229,255,.20)}
+/* dropzone + queue accents */
+.dropzone:hover{border-color:var(--acc);box-shadow:inset 0 0 30px rgba(0,229,255,.06);color:var(--txt)}
+.dz-ic{color:var(--acc);text-shadow:0 0 16px rgba(0,229,255,.4)}
+.step-num{box-shadow:0 0 14px rgba(0,229,255,.3)}
+/* table header underline glow */
+th{border-bottom:1px solid rgba(0,229,255,.18)}
+/* focus ring */
+.field:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(0,229,255,.15),0 0 18px rgba(0,229,255,.12)}
+/* neon scrollbar */
+::-webkit-scrollbar{width:10px;height:10px}
+::-webkit-scrollbar-track{background:var(--bg2)}
+::-webkit-scrollbar-thumb{background:linear-gradient(180deg,#0a4a5e,#3a1e5e);border-radius:6px;border:2px solid var(--bg2)}
+::-webkit-scrollbar-thumb:hover{background:linear-gradient(180deg,#00e5ff,#a855f7)}
+
+</style>
+</head>
+<body>
+<div id="screen-auth" class="hidden" style="display:grid;place-items:center;min-height:100vh;background:radial-gradient(900px 500px at 50% -10%,rgba(59,130,246,.18),transparent),var(--bg)">
+  <div class="login-card">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-label="CRIMES AUTO">
+          <defs><linearGradient id="lgAuth" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
+          <path d="M16 1.5l12.5 4.6v8.4c0 7.7-5.2 13.7-12.5 16.5C8.7 28.2 3.5 22.2 3.5 14.5V6.1z" fill="url(#lgAuth)"/>
+          <circle cx="13.7" cy="13.7" r="5" fill="none" stroke="#08141f" stroke-width="2.3"/>
+          <line x1="17.6" y1="17.6" x2="22.6" y2="22.6" stroke="#08141f" stroke-width="2.8" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">CRIMES AUTO</div>
+        <div class="brand-sub">ระบบค้นประวัติอัตโนมัติ</div>
+      </div>
+    </div>
+    <div id="authLoginBox">
+      <h2>เข้าสู่ระบบ</h2>
+      <form id="authLoginForm" autocomplete="on">
+        <input id="authLoginUser" class="field" placeholder="ชื่อผู้ใช้" autocomplete="username" required>
+        <div class="pw-wrap">
+          <input id="authLoginPw" class="field" type="password" placeholder="รหัสผ่าน" autocomplete="current-password" required>
+          <button type="button" class="pw-eye" data-target="authLoginPw" tabindex="-1" title="ดู/ซ่อนรหัสผ่าน">👁</button>
+        </div>
+        <label class="remember-row"><input id="authRemember" type="checkbox"> <span>จดจำการเข้าใช้งานบนเครื่องนี้ (คงล็อกอินไว้ 30 วัน)</span></label>
+        <div id="authLoginErr" class="err" style="display:none"></div>
+        <button class="btn-primary" type="submit">เข้าสู่ระบบ</button>
+      </form>
+    </div>
+    <div id="authSetupBox" class="hidden">
+      <h2>สร้างบัญชี Super Admin</h2>
+      <p class="muted">สร้างบัญชีผู้ดูแลระบบคนแรก</p>
+      <form id="authSetupForm" autocomplete="on">
+        <input id="suUser" class="field" placeholder="ชื่อผู้ใช้ (≥ 3 ตัว)" required>
+        <input id="suName" class="field" placeholder="ชื่อที่แสดง (เช่น User Name)">
+        <div class="pw-wrap">
+          <input id="suPw" class="field" type="password" placeholder="รหัสผ่าน (≥ 6 ตัว)" required>
+          <button type="button" class="pw-eye" data-target="suPw" tabindex="-1" title="ดู/ซ่อนรหัสผ่าน">👁</button>
+        </div>
+        <div class="pw-wrap">
+          <input id="suPw2" class="field" type="password" placeholder="ยืนยันรหัสผ่าน" required>
+          <button type="button" class="pw-eye" data-target="suPw2" tabindex="-1" title="ดู/ซ่อนรหัสผ่าน">👁</button>
+        </div>
+        <div id="authSetupErr" class="err" style="display:none"></div>
+        <button class="btn-primary" type="submit">สร้างบัญชี Super Admin</button>
+      </form>
+    </div>
+    <div class="login-foot">🔒 ข้อมูลทั้งหมดเก็บในเครื่องนี้เท่านั้น</div>
+  </div>
+</div>
+<div id="screen-app" class="hidden">
+
+<div class="app">
+  <!-- Sidebar -->
+  <aside class="sidebar">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-label="CRIMES AUTO">
+          <defs><linearGradient id="lgSide" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
+          <path d="M16 1.5l12.5 4.6v8.4c0 7.7-5.2 13.7-12.5 16.5C8.7 28.2 3.5 22.2 3.5 14.5V6.1z" fill="url(#lgSide)"/>
+          <circle cx="13.7" cy="13.7" r="5" fill="none" stroke="#08141f" stroke-width="2.3"/>
+          <line x1="17.6" y1="17.6" x2="22.6" y2="22.6" stroke="#08141f" stroke-width="2.8" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">CRIMES AUTO</div>
+        <div class="brand-sub">ระบบค้นประวัติอัตโนมัติ</div>
+      </div>
+    </div>
+    <nav class="nav">
+      <button class="nav-item active" data-view="dashboard"><span class="ic">▣</span> แดชบอร์ด</button>
+      <button class="nav-item" data-view="run"><span class="ic">▶</span> อัปโหลด &amp; ค้นหา</button>
+      <button class="nav-item" data-view="history"><span class="ic">≡</span> ประวัติ</button>
+      <button class="nav-item nav-admin hidden" data-view="members"><span class="ic">👥</span> สมาชิก</button>
+      <button class="nav-item nav-admin hidden" data-view="billing"><span class="ic">฿</span> การเงิน</button>
+      <button class="nav-item" data-view="settings"><span class="ic">⚙</span> ตั้งค่า</button>
+    </nav>
+    <div class="side-foot">
+      <div class="acct" id="sideAccount">—</div>
+      <div class="acct" id="sideRole" style="font-size:11px;margin-bottom:6px"></div>
+      <div class="acct" id="sideVersion" style="font-size:10.5px;color:var(--mut2);margin-bottom:6px"></div>
+      <a class="logout" id="btnLogout" href="#">ออกจากระบบ</a>
+    </div>
+  </aside>
+
+  <!-- Main -->
+  <main class="main">
+    <!-- live run banner -->
+    <div id="runBanner" class="run-banner hidden">
+      <div class="rb-left">
+        <div class="rb-dot"></div>
+        <div>
+          <div class="rb-title" id="rbState">กำลังทำงาน</div>
+          <div class="rb-msg" id="rbMsg"></div>
+        </div>
+      </div>
+      <div class="rb-right">
+        <div class="rb-prog"><div class="rb-bar" id="rbBar"></div></div>
+        <div class="rb-num" id="rbNum">0/0</div>
+        <button class="btn-ghost" id="btnConfirmLogin">เริ่มค้นหา</button>
+        <button class="btn-primary" id="btnNextStep" style="width:auto;margin:0;padding:9px 16px">ทำขั้นต่อไป ▶</button>
+        <button class="btn-ghost" id="btnAutoMode">อัตโนมัติ ⏩</button>
+        <button class="btn-danger" id="btnStop">หยุด</button>
+        <button class="btn-ghost" id="btnCloseBrowser">ปิดเบราว์เซอร์ ✕</button>
+      </div>
+    </div>
+
+    <!-- แจ้งเตือนเมื่อบันทึกผลลงไฟล์ไม่สำเร็จ / บันทึกไปไฟล์สำรอง -->
+    <div id="saveAlert" class="hidden"></div>
+
+    <!-- DASHBOARD + REPORTS merged -->
+    <section class="view" id="view-dashboard">
+      <header class="vh">
+        <h1>แดชบอร์ด</h1>
+        <div style="display:flex;align-items:center;gap:12px">
+          <select id="monthSel" class="field-sm"></select>
+          <span id="adjBadge" class="badge b-amber hidden" title="จำนวนบางส่วนถูกแก้ไขโดย Super Admin">✎ แก้ไขจำนวนแล้ว</span>
+          <button class="btn-ghost btn-sm" id="btnManual">📖 คู่มือการใช้งาน</button>
+          <button class="btn-ghost btn-sm admin-only hidden" id="btnEditSummary">✎ แก้ไขจำนวน</button>
+          <button class="btn-danger btn-sm" id="btnClearSearches">🧹 ล้างข้อมูลการค้น</button>
+          <div class="vh-sub" id="todayStr"></div>
+        </div>
+      </header>
+
+      <!-- monthly reports on top -->
+      <div class="tiles">
+        <div class="tile"><div class="tile-ic blue">Σ</div><div><div class="tile-n" id="rTotal">0</div><div class="tile-l">ค้นทั้งหมด</div></div></div>
+        <div class="tile"><div class="tile-ic green">✓</div><div><div class="tile-n" id="rFound">0</div><div class="tile-l">พบคดี</div></div></div>
+        <div class="tile"><div class="tile-ic amber">⚖</div><div><div class="tile-n" id="rCases">0</div><div class="tile-l">จำนวนคดีรวม</div></div></div>
+        <div class="tile"><div class="tile-ic gray">–</div><div><div class="tile-n" id="rNone">0</div><div class="tile-l">ไม่พบคดี</div></div></div>
+      </div>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h">แยกตามประเภทผล</div>
+          <div id="chartType" class="chart"></div>
+        </div>
+        <div class="card">
+          <div class="card-h">แยกตามบัญชี CRIMES ผู้ค้น</div>
+          <div id="acctTable" class="tablewrap"></div>
+        </div>
+      </div>
+
+      <!-- my billing (สมาชิกเห็นเฉพาะของตัวเอง + ทีมตัวเอง) -->
+      <div class="card" id="myBillingCard" style="margin-bottom:18px">
+        <div class="card-h">การเงินของฉัน</div>
+        <div id="myBilling"></div>
+      </div>
+
+      <!-- daily chart + activity -->
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h">ยอดค้นรายวัน</div>
+          <div id="chartDaily" class="chart"></div>
+        </div>
+        <div class="card">
+          <div class="card-h">กิจกรรมล่าสุด</div>
+          <div id="activity" class="activity"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- คู่มือการใช้งาน -->
+    <div id="manualModal" class="modal-overlay manual-overlay hidden">
+      <div class="modal-box">
+        <div class="manual-head">
+          <h2>📖 คู่มือการใช้งาน CRIMES AUTO</h2>
+          <button class="btn-ghost btn-sm" id="btnManualClose">✕ ปิด</button>
+        </div>
+        <div class="manual-body manual">
+
+          <div class="manual-sec">
+            <h3>🔐 1. เปิดโปรแกรม &amp; เข้าสู่ระบบ</h3>
+            <p><b>แบบโปรแกรมเดสก์ท็อป:</b> ดับเบิลคลิกไอคอน <span class="kbd">CRIMES AUTO</span> บนเดสก์ท็อป โปรแกรมจะเปิดเป็นหน้าต่างของตัวเอง</p>
+            <p><b>แบบเว็บ:</b> เปิดเบราว์เซอร์ไปที่ <span class="kbd">http://127.0.0.1:8770</span></p>
+            <p>ครั้งแรกสุดของเครื่องจะให้สร้าง <b>บัญชี Super Admin</b> (ผู้ดูแล) ก่อน 1 บัญชี จากนั้นเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน</p>
+            <p>ติ๊ก <b>"จดจำการเข้าใช้งานบนเครื่องนี้"</b> ตอนล็อกอิน เพื่อคงล็อกอินไว้ 30 วัน (ไม่ต้องพิมพ์รหัสใหม่ทุกครั้งบนเครื่องส่วนตัว) — ถ้าเป็นเครื่องที่ใช้ร่วมกัน ไม่ควรติ๊ก</p>
+            <div class="manual-tip">🖥 โปรแกรมทำงานบนเครื่องของคุณเท่านั้น และเปิด Chrome จริงของเครื่องในการค้น (ไม่ใช่โหมดหุ่นยนต์) เพื่อให้ใช้งานได้เหมือนคนกดค้นเอง</div>
+          </div>
+
+          <div class="manual-sec">
+            <h3>🔎 2. ค้นหาอัตโนมัติ (ฟีเจอร์หลัก)</h3>
+            <p>ไปที่เมนู <b>"อัปโหลด &amp; ค้นหา"</b> แล้วทำตามขั้นตอน:</p>
+            <ol>
+              <li><b>ลากไฟล์ <span class="kbd">.xlsx</span> มาวาง</b> (หรือกดเลือกไฟล์) — ระบบจะ <b>ตรวจหาคอลัมน์เลขบัตรประชาชน 13 หลักให้อัตโนมัติ</b> และเลือกคอลัมน์เขียนผลให้เอง พร้อม <b>🧠 จดจำรูปแบบไฟล์</b> ไว้ ครั้งต่อไปที่เป็นรูปแบบเดิมจะจับคอลัมน์ให้ทันที</li>
+              <li>ถ้าต้องการกำหนดคอลัมน์เอง/แถวเริ่ม–จบ/ไม่ใส่ปี ให้เปิด <b>"⚙ ตัวเลือกขั้นสูง"</b> (ปกติไม่ต้องแตะ)</li>
+              <li>กด <b>"▶ เริ่มค้นหา"</b> → ปุ่มจะ<b>เปลี่ยนเป็นสีเทากดไม่ได้</b> (กดได้อีกเมื่อเพิ่มไฟล์ใหม่ หรือกด "เริ่มรอบใหม่") จากนั้นระบบเปิด Chrome ขึ้นมา</li>
+              <li>ครั้งแรกให้ <b>ล็อกอินเว็บ CRIMES เอง</b> ในหน้าต่าง Chrome แล้วกด <b>"เริ่มค้นหา"</b> ที่แถบสถานะด้านบน</li>
+              <li>ระบบค้นทีละเลขบัตรอัตโนมัติ (หน่วงเวลาเหมือนคนกดเอง) เขียนผลคดีกลับลง Excel (ระบายสี เหลือง=เติมศูนย์นำ / แดง=เลขที่ระบบคืนไม่ตรง)</li>
+              <li>ค้นครบทุกแถวแล้ว ระบบจะ <b>💾 เซฟไฟล์ผลไปที่โฟลเดอร์ Downloads ให้อัตโนมัติ</b> (ตั้งชื่อตามจำนวนรายชื่อ) · หรือกดปุ่ม <b>Download</b> (สีเขียว) ที่คิวเพื่อดึงไฟล์เองก็ได้</li>
+              <li>ต้องการรับไฟล์ชุดใหม่ กดปุ่ม <b>"🔄 เริ่มรอบใหม่"</b> เพื่อล้างคิว+ไฟล์ที่ค้างไว้ให้พร้อมรับไฟล์ใหม่ — <b>ประวัติการค้นทั้งหมดยังถูกเก็บไว้เหมือนเดิม</b></li>
+            </ol>
+            <div class="manual-note">หากไฟล์ต้นฉบับถูกเปิดค้างใน Excel ระหว่างค้น ระบบจะแจ้งเตือนแถบสีเหลือง/แดงด้านบน (บันทึกไปไฟล์สำรอง หรือบันทึกไม่ได้) — ให้ปิดไฟล์ Excel แล้วกดเริ่มค้นใหม่ ระบบจะทำต่อจากเดิม</div>
+            <div class="manual-tip">🔎 <b>โหมดทีละขั้น (Step-by-step):</b> ติ๊กช่อง "โหมดทีละขั้น" ก่อนกดเริ่มค้นหา ระบบจะหยุดรอให้กด <b>"ทำขั้นต่อไป ▶"</b> ทีละสเต็ป (เปิดหน้า → กรอกเลขบัตร → ติ๊กคดีอาญา → กดค้นหา → อ่านผล → เปิดคดี → บันทึก) เพื่อดูว่าติดตรงไหน · กด <b>"อัตโนมัติ ⏩"</b> เพื่อเดินต่อเองจนจบเมื่อมั่นใจแล้ว · เมื่อค้นเสร็จ <b>เบราว์เซอร์จะเปิดค้างไว้</b> จนกว่าจะกด <b>"ปิดเบราว์เซอร์ ✕"</b></div>
+            <div class="manual-note">⚠ การค้นอัตโนมัติทำงานที่ฝั่งโปรแกรม (เปิด Chrome จริงเพื่อค้นเว็บ CRIMES) — ต้องเปิดโปรแกรมจากไอคอนเดสก์ท็อป หรือ URL ของเซิร์ฟเวอร์เท่านั้น (ห้ามดับเบิลคลิกไฟล์ HTML ตรงๆ)</div>
+          </div>
+
+          <div class="manual-sec">
+            <h3>📊 3. แดชบอร์ด</h3>
+            <p>สรุปผลรายเดือน: จำนวนค้นทั้งหมด, พบคดี, จำนวนคดีรวม, ไม่พบ พร้อมกราฟแยกประเภท/รายวัน และกิจกรรมล่าสุด</p>
+            <p>เลือกเดือนที่มุมขวาบนเพื่อดูย้อนหลัง · การ์ด <b>"การเงินของฉัน"</b> แสดงยอดค้น/ยอดเงินของคุณและทีมที่สังกัด</p>
+            <div class="manual-tip">✎ <b>แก้ไขจำนวน (Super Admin):</b> กดปุ่ม "✎ แก้ไขจำนวน" เพื่อปรับตัวเลขบนแดชบอร์ด (ค้นทั้งหมด/พบ/ไม่พบ/ผิดพลาด/จำนวนคดี) รายเดือน — ต้องใส่ <b>รหัสยืนยัน</b> (รหัสเดียวกับล้างข้อมูลทั้งหมด) · เว้นช่องว่าง=ใช้ค่าจริง · กด "คืนค่าจริง" เพื่อยกเลิกการแก้ไข · มีผลเฉพาะการแสดงผล ไม่กระทบข้อมูลการค้นจริง</div>
+          </div>
+
+          <div class="manual-sec">
+            <h3>🗂 4. ประวัติการค้น</h3>
+            <p>ดูรายการค้นทั้งหมด: เวลา, บัญชี, ไฟล์, เลขบัตร, ผล และรายละเอียดคดี</p>
+          </div>
+
+          <div class="manual-sec">
+            <h3>👥 5. จัดการสมาชิก <span class="kbd">Super Admin</span></h3>
+            <ul>
+              <li><b>เพิ่ม/แก้ไข</b> สมาชิก: ชื่อผู้ใช้, ชื่อที่แสดง, รหัสผ่าน, สิทธิ์ (Member/Super Admin)</li>
+              <li><b>อัตราเฉพาะคน:</b> ตั้งค่าบริการต่อชื่อเฉพาะของคนนั้น (เว้นว่าง = ใช้อัตราทั่วไป)</li>
+              <li><b>เปิด/ปิดใช้งาน</b> หรือ <b>ลบ</b> สมาชิกถาวร (ลบ Super Admin คนสุดท้ายไม่ได้)</li>
+            </ul>
+          </div>
+
+          <div class="manual-sec">
+            <h3>💰 6. การเงิน <span class="kbd">Super Admin</span></h3>
+            <ul>
+              <li><b>ตั้งอัตราค่าบริการ</b> ต่อ 1 รายชื่อ (บาท)</li>
+              <li><b>สรุปรายสมาชิก:</b> จำนวนค้น × อัตรา = ยอดเงิน (คิดเรียลไทม์ทั้งเดือน)</li>
+              <li><b>แก้ไขยอด</b> (ปุ่ม ✎): แก้จำนวนค้น/ยอดเงินของแต่ละคนได้ — ต้องใส่ <b>รหัสยืนยัน</b></li>
+              <li><b>จัดกลุ่มทีม:</b> สร้างทีม เลือกสมาชิก → ระบบรวมยอดทั้งทีมแล้ว <b>หารเท่ากัน</b> ทุกคน (ตั้งอัตราเฉพาะทีมได้)</li>
+            </ul>
+            <p class="manual-tip" style="margin-top:8px">ลำดับอัตราที่ใช้: <b>เฉพาะคน → เฉพาะทีม → ทั่วไป</b></p>
+          </div>
+
+          <div class="manual-sec">
+            <h3>🧹 7. ล้างข้อมูล</h3>
+            <ul>
+              <li><b>ล้างแต่ละหน้า</b> (ปุ่ม 🧹 ที่แดชบอร์ด/ประวัติ) — ทำเองได้ ไม่ต้องรหัส<br>· สมาชิก: ลบเฉพาะข้อมูลการค้นของตัวเอง · Super Admin: ลบทั้งระบบ</li>
+              <li><b>ล้างทั้งหมด</b> (หน้าตั้งค่า) — ลบประวัติ + คิว + ไฟล์อัปโหลดทั้งระบบ · <b>ต้องใส่รหัสยืนยัน</b></li>
+            </ul>
+            <div class="manual-note">การล้างข้อมูลลบถาวร กู้คืนไม่ได้ — ตรวจให้แน่ใจก่อนยืนยัน</div>
+          </div>
+
+          <div class="manual-sec">
+            <h3>🔒 8. รหัสยืนยัน</h3>
+            <p>Super Admin ตั้งรหัสได้ที่ <b>ตั้งค่า → 🔒 รหัสยืนยัน</b> · รหัสนี้ใช้ยืนยันเวลา <b>ล้างข้อมูลทั้งหมด</b> และ <b>แก้ไขจำนวน/ยอดเงิน</b> — ใครมีรหัสก็ทำได้</p>
+          </div>
+
+          <div class="manual-sec">
+            <h3>⚙️ 9. ตั้งค่า</h3>
+            <p>เปลี่ยนชื่อที่แสดง, บัญชี CRIMES เริ่มต้น, การเข้าถึงเครือข่าย (เครื่องนี้/LAN), พอร์ต และเปลี่ยนรหัสผ่านของคุณ</p>
+            <div class="manual-tip">🔒 ข้อมูลทั้งหมดเก็บในเครื่องนี้เท่านั้น ไม่ส่งออกที่ใด</div>
+          </div>
+
+          <div class="manual-sec">
+            <h3>📦 10. ติดตั้งลงเครื่องอื่น (ออฟไลน์ 100%) <span class="kbd">ผู้ดูแล</span></h3>
+            <ol>
+              <li>ก๊อปโฟลเดอร์ <span class="kbd">CRIMES_AUTO</span> (หรือแตกไฟล์ <span class="kbd">CRIMES_AUTO_offline.zip</span>) ไปเครื่องปลายทาง — แนะนำแตกไฟล์ไว้ที่พาธสั้นๆ เช่น <span class="kbd">C:\</span></li>
+              <li>ดับเบิลคลิก <span class="kbd">ติดตั้ง.bat</span></li>
+              <li>ใส่ <b>รหัสติดตั้ง</b> (พิมพ์แล้วจะไม่แสดงบนหน้าจอ) แล้วกด Enter</li>
+              <li>รอจนติดตั้งเสร็จ (<b>ก๊อปไฟล์อย่างเดียว ไม่ต้องต่อเน็ต</b>)</li>
+              <li>เปิดโปรแกรมจากไอคอน <b>CRIMES AUTO</b> ที่ขึ้นบนเดสก์ท็อป</li>
+            </ol>
+            <p class="manual-tip">ไม่ต้องลง Python / ไม่ต้องมี Google Chrome / ไม่ต้องต่อเน็ต — มาพร้อมในตัว · รองรับ Windows 10/11 · เครื่องใหม่เริ่มจากศูนย์ (สร้างบัญชี Super Admin ใหม่ ไม่มีข้อมูลเครื่องเดิมติดไป)</p>
+          </div>
+
+          <div class="manual-sec">
+            <h3>🔄 11. อัปเดตโปรแกรม</h3>
+            <p>ดูเวอร์ชันปัจจุบันได้ที่มุมล่างซ้าย และที่ <b>ตั้งค่า → 🔄 อัปเดตโปรแกรม</b> (กด "ตรวจสอบอัปเดต" ได้ถ้าผู้ดูแลตั้ง URL ไว้)</p>
+            <p><b>วิธีอัปเดต:</b> เมื่อได้รับไฟล์ <span class="kbd">CRIMES_AUTO_update_vX.zip</span> (ไฟล์เล็ก) → แตกไฟล์ → ดับเบิลคลิก <b>อัปเดต.bat</b></p>
+            <div class="manual-tip">ตัวอัปเดตจะปิดโปรแกรมที่รันอยู่ → สำรองฐานข้อมูล → แทนที่เฉพาะโค้ด โดย <b>เก็บบัญชี/ประวัติ/การตั้งค่าเดิมไว้ครบ</b> จากนั้นเปิดโปรแกรมใหม่ได้เลย</div>
+          </div>
+
+        </div>
+      </div>
+    </div>
+
+    <!-- แก้ไขจำนวนบนแดชบอร์ด (Super Admin) -->
+    <div id="summaryAdjModal" class="modal-overlay hidden">
+      <div class="modal-box">
+        <div class="modal-title">✎ แก้ไขจำนวน (แดชบอร์ด)</div>
+        <div class="hint" id="summaryAdjRaw" style="margin:0 0 10px"></div>
+        <div class="cfg" style="grid-template-columns:1fr 1fr">
+          <label>ค้นทั้งหมด <input id="adjTotal" type="number" min="0" placeholder="ค่าจริง"></label>
+          <label>พบคดี <input id="adjFound" type="number" min="0" placeholder="ค่าจริง"></label>
+          <label>จำนวนคดีรวม <input id="adjCases" type="number" min="0" placeholder="ค่าจริง"></label>
+          <label>ไม่พบคดี <input id="adjNotfound" type="number" min="0" placeholder="ค่าจริง"></label>
+          <label>ผิดพลาด <input id="adjError" type="number" min="0" placeholder="ค่าจริง"></label>
+        </div>
+        <label class="set-row" style="margin-top:10px">หมายเหตุ (ถ้ามี)
+          <input id="adjSumNote" class="field" placeholder="เช่น ปรับยอดสิ้นเดือน">
+        </label>
+        <label class="set-row" style="margin-bottom:0">🔒 รหัสยืนยัน (เดียวกับล้างข้อมูลทั้งหมด)
+          <input id="adjSumCode" class="field" type="password" placeholder="ใส่รหัสเพื่อบันทึก">
+        </label>
+        <div class="modal-actions">
+          <button class="btn-primary" id="btnAdjSumSave" style="width:auto;padding:10px 24px">บันทึก</button>
+          <button class="btn-ghost" id="btnAdjSumReset">คืนค่าจริง</button>
+          <button class="btn-ghost" id="btnAdjSumCancel">ยกเลิก</button>
+        </div>
+        <div class="hint" id="adjSumMsg"></div>
+        <div class="sec-note" style="margin-top:10px">เว้นช่องว่าง = ใช้ค่าจริงของช่องนั้น · กรอกเฉพาะช่องที่ต้องการแก้ · มีผลเฉพาะการแสดงผล ไม่กระทบข้อมูลการค้นจริง</div>
+      </div>
+    </div>
+
+    <!-- RUN — step-by-step -->
+    <section class="view hidden" id="view-run">
+      <header class="vh"><h1>อัปโหลด &amp; ค้นหา</h1></header>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h">ตั้งค่า &amp; เพิ่มไฟล์</div>
+
+          <!-- อัปโหลดไฟล์ — ตรวจจับคอลัมน์เลขบัตรประชาชน 13 หลักอัตโนมัติ -->
+          <div class="step-box" id="uploadBox">
+            <div class="step-label"><span class="step-num">＋</span> เพิ่มไฟล์ Excel</div>
+            <p class="muted" style="font-size:12.5px;margin:8px 0 12px">
+              ระบบจะตรวจหา <b>คอลัมน์เลขบัตรประชาชน 13 หลัก</b> ให้อัตโนมัติ — เพียงลากไฟล์มาวาง
+            </p>
+            <div id="dropzone" class="dropzone">
+              <div class="dz-ic">⤓</div>
+              <div>ลากไฟล์ .xlsx มาวาง หรือ <label class="link">เลือกไฟล์<input type="file" id="fileInput" accept=".xlsx" hidden></label></div>
+            </div>
+            <div id="uploadMsg" class="hint"></div>
+
+            <details style="margin-top:12px">
+              <summary style="cursor:pointer;font-size:12.5px;color:var(--acc)">⚙ ตัวเลือกขั้นสูง (ไม่จำเป็น — ปกติปล่อยว่างให้ตรวจอัตโนมัติ)</summary>
+              <div class="cfg" style="margin-top:10px">
+                <label>คอลัมน์เลขบัตร <input id="cfgId" maxlength="2" placeholder="อัตโนมัติ"></label>
+                <label>คอลัมน์เขียนผล <input id="cfgOut" maxlength="2" placeholder="อัตโนมัติ"></label>
+                <label>แถวเริ่ม <input id="cfgStart" type="number" min="1" placeholder="อัตโนมัติ"></label>
+                <label>แถวจบ <input id="cfgEnd" placeholder="สุดไฟล์" type="number" min="1"></label>
+                <label class="chk"><input id="cfgNoYear" type="checkbox"> ไม่ใส่ปี</label>
+              </div>
+            </details>
+          </div>
+        </div>
+
+        <div class="card">
+          <div class="card-h">คิวไฟล์ที่จะค้น</div>
+          <div id="queueList" class="queue"></div>
+          <div class="row-actions">
+            <input id="acctInput" class="field-sm" placeholder="บัญชี CRIMES ผู้ค้น (เว้นว่าง=ตรวจอัตโนมัติ)">
+            <button class="btn-primary" id="btnStart" disabled>▶ เริ่มค้นหา</button>
+            <button class="btn-ghost" id="btnReset" title="ล้างคิว+ไฟล์ที่ค้างไว้ ให้พร้อมรับไฟล์ใหม่ (ประวัติยังอยู่ครบ)">🔄 เริ่มรอบใหม่</button>
+            <button class="btn-ghost" id="btnClearQ">ล้างคิว</button>
+          </div>
+          <label class="remember-row" style="margin-top:10px" title="ระบบจะหยุดรอให้กด 'ทำขั้นต่อไป' ทีละสเต็ป เพื่อดูจุดที่ผิดพลาด">
+            <input id="cfgStepMode" type="checkbox"> <span>🔎 โหมดทีละขั้น (Step-by-step) — เดินทีละสเต็ปเพื่อดูจุดที่ผิดพลาด</span>
+          </label>
+        </div>
+      </div>
+      <div class="card">
+        <div class="card-h">บันทึกการทำงาน (สด)</div>
+        <pre id="liveLog" class="log"></pre>
+      </div>
+    </section>
+
+    <!-- HISTORY -->
+    <section class="view hidden" id="view-history">
+      <header class="vh">
+        <h1>ประวัติการค้น</h1>
+        <button class="btn-danger btn-sm" id="btnClearHistory">🧹 ล้างประวัติ</button>
+      </header>
+      <div class="card"><div id="histTable" class="tablewrap"></div></div>
+    </section>
+
+    <!-- MEMBERS (admin only) -->
+    <section class="view hidden" id="view-members">
+      <header class="vh">
+        <h1>จัดการสมาชิก</h1>
+        <button class="btn-primary" id="btnAddMember" style="width:auto;margin:0;padding:10px 20px">+ เพิ่มสมาชิก</button>
+      </header>
+      <div class="card">
+        <div id="memberList" class="tablewrap"></div>
+      </div>
+
+      <!-- Add/Edit member modal -->
+      <div id="memberModal" class="modal-overlay hidden">
+        <div class="modal-box">
+          <div class="modal-title" id="memberModalTitle">เพิ่มสมาชิก</div>
+          <input id="mUsername" class="field" placeholder="ชื่อผู้ใช้ (≥ 3 ตัว)">
+          <input id="mDisplayName" class="field" placeholder="ชื่อที่แสดง (เช่น User Name)">
+          <input id="mPassword" class="field" type="password" placeholder="รหัสผ่าน (≥ 6 ตัว)">
+          <select id="mRole" class="field">
+            <option value="member">Member (สมาชิก)</option>
+            <option value="super_admin">Super Admin (ผู้ดูแล)</option>
+          </select>
+          <div style="display:flex;align-items:center;gap:8px;margin-top:4px">
+            <span style="font-size:13px;white-space:nowrap">อัตราเฉพาะคน:</span>
+            <input id="mRate" class="field" type="number" step="0.5" min="0" placeholder="ว่าง = ใช้อัตราทั่วไป" style="margin:0">
+            <span style="font-size:13px">บาท/ชื่อ</span>
+          </div>
+          <div class="modal-actions">
+            <button class="btn-primary" id="btnMemberSave" style="width:auto;padding:10px 24px">บันทึก</button>
+            <button class="btn-ghost" id="btnMemberCancel">ยกเลิก</button>
+          </div>
+          <div id="memberMsg" class="hint"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- BILLING (admin only) -->
+    <section class="view hidden" id="view-billing">
+      <header class="vh">
+        <h1>การเงิน</h1>
+        <div style="display:flex;align-items:center;gap:12px">
+          <select id="billMonthSel" class="field-sm"></select>
+        </div>
+      </header>
+
+      <!-- billing config -->
+      <div class="card" style="margin-bottom:18px">
+        <div class="card-h">ตั้งค่าอัตราค่าบริการ</div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <span>1 รายชื่อ =</span>
+          <input id="billRate" class="field-sm" type="number" step="0.5" min="0" style="width:100px">
+          <span>บาท</span>
+          <button class="btn-primary" id="btnSaveRate" style="width:auto;margin:0;padding:8px 18px">บันทึก</button>
+          <span id="rateMsg" class="hint" style="margin:0"></span>
+        </div>
+      </div>
+
+      <!-- monthly summary tiles -->
+      <div class="tiles" style="grid-template-columns:repeat(3,1fr)">
+        <div class="tile"><div class="tile-ic blue">Σ</div><div><div class="tile-n" id="billTotalCount">0</div><div class="tile-l">ค้นทั้งหมด (เดือนนี้)</div></div></div>
+        <div class="tile"><div class="tile-ic amber">฿</div><div><div class="tile-n" id="billTotalAmount">0</div><div class="tile-l">ยอดรวม (บาท)</div></div></div>
+        <div class="tile"><div class="tile-ic green">⊘</div><div><div class="tile-n" id="billRateDisp">0</div><div class="tile-l">อัตรา/ชื่อ (บาท)</div></div></div>
+      </div>
+
+      <!-- per-member table -->
+      <div class="card" style="margin-bottom:18px">
+        <div class="card-h">สรุปรายสมาชิก</div>
+        <div id="billMemberTable" class="tablewrap"></div>
+      </div>
+
+      <!-- detail view -->
+      <div class="card hidden" id="billDetailCard">
+        <div class="card-h" id="billDetailTitle">รายละเอียด</div>
+        <div id="billDetailTable" class="tablewrap"></div>
+        <div style="margin-top:12px;font-weight:700;font-size:16px" id="billDetailTotal"></div>
+      </div>
+
+      <!-- adjust billing modal -->
+      <div id="adjustModal" class="modal-overlay hidden">
+        <div class="modal-box">
+          <div class="modal-title" id="adjustTitle">แก้ไขยอด</div>
+          <div class="hint" id="adjustRawInfo" style="margin:0 0 10px"></div>
+          <label class="set-row" style="margin:0">จำนวนค้น (เว้นว่าง = ใช้ค่าจริง)
+            <input id="adjCount" class="field" type="number" min="0" placeholder="ค่าจริงจากระบบ">
+          </label>
+          <label class="set-row">ยอดเงินบาท (เว้นว่าง = คิดจากจำนวน × อัตรา)
+            <input id="adjAmount" class="field" type="number" min="0" step="0.01" placeholder="คำนวณอัตโนมัติ">
+          </label>
+          <label class="set-row">หมายเหตุ (ถ้ามี)
+            <input id="adjNote" class="field" placeholder="เช่น ปรับชดเชยรายการซ้ำ">
+          </label>
+          <label class="set-row" style="margin-bottom:0">🔒 รหัสยืนยัน (กำหนดโดย Super Admin)
+            <input id="adjCode" class="field" type="password" placeholder="ใส่รหัสเพื่อบันทึกการแก้ไข">
+          </label>
+          <div class="modal-actions">
+            <button class="btn-primary" id="btnAdjSave" style="width:auto;padding:10px 24px">บันทึก</button>
+            <button class="btn-ghost" id="btnAdjReset">คืนค่าจริง</button>
+            <button class="btn-ghost" id="btnAdjCancel">ยกเลิก</button>
+          </div>
+          <div id="adjustMsg" class="hint"></div>
+        </div>
+      </div>
+
+      <!-- teams section -->
+      <div class="card" style="margin-top:18px">
+        <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:14px">
+          <div class="card-h" style="margin:0">จัดกลุ่มทีม (หารค่าใช้จ่ายเท่ากัน)</div>
+          <button class="btn-primary" id="btnAddTeam" style="width:auto;margin:0;padding:8px 18px">+ สร้างทีม</button>
+        </div>
+        <div id="teamList"></div>
+      </div>
+
+      <!-- Team modal -->
+      <div id="teamModal" class="modal-overlay hidden">
+        <div class="modal-box">
+          <div class="modal-title" id="teamModalTitle">สร้างทีม</div>
+          <input id="tName" class="field" placeholder="ชื่อทีม">
+          <div style="display:flex;align-items:center;gap:8px;margin-top:8px">
+            <span style="font-size:13px;white-space:nowrap">อัตราเฉพาะทีม:</span>
+            <input id="tRate" class="field" type="number" step="0.5" min="0" placeholder="ว่าง = ใช้อัตราทั่วไป" style="margin:0">
+            <span style="font-size:13px">บาท/ชื่อ</span>
+          </div>
+          <div style="margin-top:12px;font-size:13px;color:var(--mut)">เลือกสมาชิกในทีม:</div>
+          <div id="tMemberChecks" style="margin-top:8px;max-height:200px;overflow:auto"></div>
+          <div class="modal-actions">
+            <button class="btn-primary" id="btnTeamSave" style="width:auto;padding:10px 24px">บันทึก</button>
+            <button class="btn-ghost" id="btnTeamCancel">ยกเลิก</button>
+          </div>
+          <div id="teamMsg" class="hint"></div>
+        </div>
+      </div>
+    </section>
+
+    <!-- SETTINGS -->
+    <section class="view hidden" id="view-settings">
+      <header class="vh"><h1>ตั้งค่า</h1></header>
+      <div class="grid2">
+        <div class="card">
+          <div class="card-h">ทั่วไป</div>
+          <label class="set-row">ชื่อที่แสดงในระบบ (ชื่อเล่น/นามแฝง)
+            <input id="setDisplayName" class="field" placeholder="เช่น User Name">
+          </label>
+          <label class="set-row">บัญชี CRIMES ผู้ค้น (ค่าเริ่มต้น)
+            <input id="setAccount" class="field">
+          </label>
+          <label class="set-row">การเข้าถึงเครือข่าย
+            <select id="setBind" class="field">
+              <option value="127.0.0.1">เครื่องนี้เท่านั้น (ปลอดภัยสุด)</option>
+              <option value="0.0.0.0">เปิดให้ในวง LAN (ต้องระวัง)</option>
+            </select>
+          </label>
+          <label class="set-row">พอร์ต <input id="setPort" class="field" type="number"></label>
+          <button class="btn-primary" id="btnSaveSettings">บันทึก</button>
+          <div id="setMsg" class="hint"></div>
+        </div>
+        <div class="card">
+          <div class="card-h">เปลี่ยนรหัสผ่าน</div>
+          <input id="pwCur" class="field" type="password" placeholder="รหัสผ่านเดิม">
+          <input id="pwNew" class="field" type="password" placeholder="รหัสใหม่ (≥ 6 ตัว)">
+          <button class="btn-primary" id="btnChangePw">เปลี่ยนรหัสผ่าน</button>
+          <div id="pwMsg" class="hint"></div>
+          <div class="sec-note">🔒 ข้อมูลการค้นและประวัติทั้งหมดเก็บในเครื่องนี้ ไม่ส่งออกที่ใด</div>
+        </div>
+      </div>
+
+      <!-- อัปเดตโปรแกรม -->
+      <div class="card" style="margin-bottom:18px">
+        <div class="card-h">🔄 อัปเดตโปรแกรม</div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <span>เวอร์ชันปัจจุบัน: <b id="curVersion">—</b></span>
+          <button class="btn-ghost btn-sm" id="btnCheckUpdate">ตรวจสอบอัปเดต</button>
+          <span id="updateMsg" class="hint" style="margin:0"></span>
+        </div>
+        <label class="set-row admin-only hidden" style="margin-top:14px">URL ตรวจสอบอัปเดต (Super Admin — ชี้ไปยังไฟล์ manifest .json)
+          <input id="setUpdateUrl" class="field" placeholder="เช่น https://.../crimes-latest.json">
+        </label>
+        <div class="sec-note">วิธีอัปเดต: ดาวน์โหลดไฟล์อัปเดต (CRIMES_AUTO_update_vX.zip) แตกไฟล์ แล้วดับเบิลคลิก <b>อัปเดต.bat</b> — โปรแกรมจะแทนที่เฉพาะโค้ด <b>โดยเก็บบัญชี/ประวัติ/การตั้งค่าเดิมไว้ครบ</b></div>
+      </div>
+
+      <!-- ความปลอดภัย / Danger zone (admin only) -->
+      <div class="grid2 admin-only hidden">
+        <div class="card">
+          <div class="card-h">🔒 รหัสยืนยัน (Super Admin)</div>
+          <div class="hint" id="codeState" style="margin:0 0 10px"></div>
+          <input id="newActionCode" class="field" type="password" placeholder="ตั้ง/เปลี่ยนรหัส (≥ 4 ตัว) — เว้นว่าง = ลบรหัส">
+          <button class="btn-primary" id="btnSaveCode">บันทึกรหัส</button>
+          <div id="codeMsg" class="hint"></div>
+          <div class="sec-note">รหัสนี้ใช้ยืนยันเวลา <b>ล้างข้อมูลทั้งหมด</b> และ <b>แก้ไขจำนวน/ยอดเงิน</b> — ใครมีรหัสก็ทำได้</div>
+        </div>
+        <div class="card" style="border-color:rgba(239,68,68,.4)">
+          <div class="card-h" style="color:#fca5a5">⚠ ล้างข้อมูลทั้งหมด</div>
+          <p class="muted" style="font-size:13px;margin-bottom:12px">ลบประวัติการค้นทั้งระบบ + คิว + ไฟล์อัปโหลดทั้งหมด (เก็บสมาชิก/ทีม/อัตรา/รหัสไว้) — ต้องใส่รหัสยืนยัน</p>
+          <input id="clearAllCode" class="field" type="password" placeholder="ใส่รหัสยืนยัน">
+          <button class="btn-danger" id="btnClearAll" style="width:100%;margin-top:10px;padding:11px">ล้างข้อมูลทั้งหมด</button>
+          <div id="clearAllMsg" class="hint"></div>
+        </div>
+      </div>
+    </section>
+  </main>
+</div>
+
+</div>
+<script>
+"use strict";
+const $ = s => document.querySelector(s);
+const $$ = s => document.querySelectorAll(s);
+const api = async (url, opt) => {
+  const r = await fetch(url, opt);
+  if (r.status === 401) { showAuth('login'); return null; }
+  return r.json().catch(() => ({}));
+};
+const esc = s => (s ?? "").toString().replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
+function maskName(s){
+  if(!s) return "";
+  const t = s.trim();
+  if(t.length<=2) return t[0]+"*";
+  const show = Math.ceil(t.length*0.4);
+  return t.slice(0,show) + "*".repeat(t.length-show);
+}
+const fmtMonth = m=>{ const [y,mo]=m.split("-"); const n=["ม.ค.","ก.พ.","มี.ค.","เม.ย.","พ.ค.","มิ.ย.","ก.ค.","ส.ค.","ก.ย.","ต.ค.","พ.ย.","ธ.ค."]; return n[+mo-1]+" "+(+y+543); };
+const fmtNum = n => Number(n||0).toLocaleString("th-TH");
+const fmtBaht = n => Number(n||0).toLocaleString("th-TH",{minimumFractionDigits:2,maximumFractionDigits:2});
+
+/* ---------- current user state ---------- */
+let ME = {id:0, username:"", display_name:"", role:"member"};
+
+async function loadMe(){
+  const m = await api("/api/me");
+  if(!m || m.error) return;
+  ME = m;
+  if(ME.display_name) $("#sideAccount").textContent = "👤 "+ME.display_name;
+  else $("#sideAccount").textContent = "👤 "+ME.username;
+  const roleLabels = {super_admin:"Super Admin", member:"Member"};
+  $("#sideRole").textContent = roleLabels[ME.role]||ME.role;
+  if(ME.version && $("#sideVersion")) $("#sideVersion").textContent = "v"+ME.version;
+  const isAdmin = ME.role === "super_admin";
+  $$(".nav-admin").forEach(b=>b.classList.toggle("hidden", !isAdmin));
+  $$(".admin-only").forEach(b=>b.classList.toggle("hidden", !isAdmin));
+}
+
+/* ---------- navigation ---------- */
+$$(".nav-item").forEach(b => b.onclick = () => {
+  $$(".nav-item").forEach(x => x.classList.remove("active"));
+  b.classList.add("active");
+  const v = b.dataset.view;
+  $$(".view").forEach(s => s.classList.add("hidden"));
+  $("#view-" + v).classList.remove("hidden");
+  if (v === "dashboard") loadDashboard();
+  if (v === "run") loadQueue();
+  if (v === "history") loadHistory();
+  if (v === "settings") loadSettings();
+  if (v === "members") loadMembers();
+  if (v === "billing") loadBilling();
+});
+
+/* ---------- dashboard + reports ---------- */
+async function loadDashboard(){
+  $("#todayStr").textContent = new Date().toLocaleDateString("th-TH",{weekday:"long",year:"numeric",month:"long",day:"numeric"});
+  const s = await api("/api/summary");
+  if(!s) return;
+  drawBars($("#chartDaily"), (s.daily||[]).map(d=>({x:d.d.slice(8),y:d.total})));
+  const rec = await api("/api/recent");
+  renderActivity(rec ? rec.searches : []);
+  loadReports();
+  loadMyBilling();
+}
+
+/* ---------- my billing (dashboard) ---------- */
+async function loadMyBilling(ym){
+  const card = $("#myBillingCard");
+  const d = await api("/api/my/billing"+(ym?("?ym="+ym):""));
+  if(!d){ card.classList.add("hidden"); return; }
+  card.classList.remove("hidden");
+  const monthLabel = d.ym ? fmtMonth(d.ym) : "—";
+  const mine = d.mine || {total_count:0,total_amount:0,rate:0,daily:[]};
+  let html = `<div class="tiles" style="grid-template-columns:repeat(3,1fr);margin-bottom:14px">
+    <div class="tile"><div class="tile-ic blue">Σ</div><div><div class="tile-n">${fmtNum(mine.total_count)}</div><div class="tile-l">ค้นของฉัน (${monthLabel})</div></div></div>
+    <div class="tile"><div class="tile-ic amber">฿</div><div><div class="tile-n">${fmtBaht(mine.total_amount)}</div><div class="tile-l">ยอดของฉัน (บาท)</div></div></div>
+    <div class="tile"><div class="tile-ic green">⊘</div><div><div class="tile-n">${mine.rate}</div><div class="tile-l">อัตรา/ชื่อ (บาท)</div></div></div>
+  </div>`;
+
+  // my daily breakdown (collapsible)
+  if(mine.daily && mine.daily.length){
+    html += `<details><summary style="cursor:pointer;font-size:13px;color:var(--acc);margin-bottom:8px">📅 ดูรายวันของฉัน</summary>
+      <div class="tablewrap"><table><thead><tr><th>วันที่</th><th class="num">จำนวนค้น</th><th class="num">ยอด (฿)</th></tr></thead><tbody>`+
+      mine.daily.map(r=>`<tr><td>${r.date}</td><td class="num">${fmtNum(r.count)}</td><td class="num">${fmtBaht(r.amount)}</td></tr>`).join("")+
+      `</tbody></table></div></details>`;
+  } else {
+    html += `<div class="qempty">ยังไม่มีการค้นในเดือนนี้</div>`;
+  }
+
+  // my teams
+  if(d.teams && d.teams.length){
+    html += `<div class="card-h" style="margin-top:18px">ทีมของฉัน (หารเท่ากัน)</div>`;
+    for(const t of d.teams){
+      html += `<div class="team-card">
+        <div class="team-header">
+          <div><div class="team-name">${esc(t.name)}</div>
+          <div class="team-members-text">${t.member_count} คนในทีม</div></div>
+        </div>
+        <div class="team-billing">
+          <div class="team-stat"><span class="muted">ค้นรวมทีม</span><b>${fmtNum(t.total_count)}</b></div>
+          <div class="team-stat"><span class="muted">ยอดรวมทีม</span><b>${fmtBaht(t.total_amount)} ฿</b></div>
+          <div class="team-stat"><span class="muted">÷ ${t.member_count} คน</span></div>
+          <div class="team-stat team-per-person"><span class="muted">ที่ฉันต้องจ่าย</span><b>${fmtBaht(t.per_person)} ฿</b></div>
+        </div>
+        <div class="team-detail-table"><table><tbody>
+          <tr><td>ยอดค้นของฉันในทีมนี้</td><td class="num">${fmtNum(t.my_count)} ชื่อ</td><td class="num">${fmtBaht(t.my_amount)} ฿ <span class="muted">(ยอดจริง)</span></td></tr>
+        </tbody></table></div>
+      </div>`;
+    }
+  }
+  $("#myBilling").innerHTML = html;
+}
+function renderActivity(rows){
+  const el = $("#activity");
+  if(!rows || !rows.length){ el.innerHTML = '<div class="qempty">ยังไม่มีกิจกรรม</div>'; return; }
+  el.innerHTML = rows.slice(0,18).map(r=>{
+    const b = r.outcome==="found"?'<span class="badge b-found">พบ '+r.case_count+' คดี</span>'
+      : r.outcome==="error"?'<span class="badge b-err">ผิดพลาด</span>'
+      : '<span class="badge b-none">ไม่พบ</span>';
+    return `<div class="act-row">${b}<span style="flex:1">${esc(r.national_id)}</span><span class="muted">${esc(r.ts.slice(5,16).replace("T"," "))}</span></div>`;
+  }).join("");
+}
+
+/* ---------- reports (inside dashboard) ---------- */
+async function loadReports(ym){
+  const s = await api("/api/summary"+(ym?("?ym="+ym):""));
+  if(!s) return;
+  const sel = $("#monthSel");
+  if(!ym){
+    sel.innerHTML = (s.months||[]).map(m=>`<option value="${m}">${fmtMonth(m)}</option>`).join("") || `<option>—</option>`;
+    sel.onchange = ()=>{ loadReports(sel.value); loadMyBilling(sel.value); };
+  }
+  const t = s.totals||{};
+  curSummary = { ym: s.ym||"", totals: t, adjust: s.adjust||null };
+  if($("#btnEditSummary")) $("#btnEditSummary").classList.toggle("hidden", !s.can_adjust);
+  if($("#adjBadge")) $("#adjBadge").classList.toggle("hidden", !t.adjusted);
+  $("#rTotal").textContent=t.total||0;
+  $("#rFound").textContent=t.found||0;
+  $("#rCases").textContent=t.cases||0;
+  $("#rNone").textContent=t.notfound||0;
+  drawDonut($("#chartType"), [
+    {label:"พบคดี",value:t.found||0,color:"#22c55e"},
+    {label:"ไม่พบคดี",value:t.notfound||0,color:"#64748b"},
+    {label:"ผิดพลาด",value:t.error||0,color:"#ef4444"},
+  ]);
+  const acc = s.by_account||[];
+  $("#acctTable").innerHTML = acc.length ? `<table><thead><tr><th>บัญชี CRIMES</th><th class="num">พบ</th><th class="num">ไม่พบ</th><th class="num">ผิดพลาด</th><th class="num">รวม</th></tr></thead><tbody>`+
+    acc.map(a=>`<tr><td>${esc(maskName(a.account))}</td><td class="num">${a.found}</td><td class="num">${a.notfound}</td><td class="num">${a.error}</td><td class="num">${a.total}</td></tr>`).join("")+`</tbody></table>`
+    : '<div class="qempty">ไม่มีข้อมูลเดือนนี้</div>';
+}
+
+/* ---------- แก้ไขจำนวนบนแดชบอร์ด (Super Admin + รหัสยืนยัน) ---------- */
+let curSummary = { ym:"", totals:{}, adjust:null };
+$("#btnEditSummary").onclick = ()=>{
+  const t = curSummary.totals||{};
+  const raw = t.raw || t;   // ค่าจริงจากระบบ
+  $("#summaryAdjRaw").innerHTML = `เดือน <b>${esc(curSummary.ym||"—")}</b> · ค่าจริง: ค้น <b>${fmtNum(raw.total||0)}</b> · พบ <b>${fmtNum(raw.found||0)}</b> · คดี <b>${fmtNum(raw.cases||0)}</b> · ไม่พบ <b>${fmtNum(raw.notfound||0)}</b> · ผิดพลาด <b>${fmtNum(raw.error||0)}</b>`;
+  const a = curSummary.adjust||{};
+  const v = x => (x===null||x===undefined) ? "" : x;
+  $("#adjTotal").value=v(a.total); $("#adjFound").value=v(a.found); $("#adjCases").value=v(a.cases);
+  $("#adjNotfound").value=v(a.notfound); $("#adjError").value=v(a.error);
+  $("#adjSumNote").value=a.note||""; $("#adjSumCode").value=""; $("#adjSumMsg").textContent="";
+  $("#summaryAdjModal").classList.remove("hidden");
+};
+$("#btnAdjSumCancel").onclick = ()=>$("#summaryAdjModal").classList.add("hidden");
+async function saveSummaryAdjust(reset){
+  const code = $("#adjSumCode").value;
+  if(!code){ $("#adjSumMsg").textContent="กรุณาใส่รหัสยืนยัน"; return; }
+  const num = id => { const x=$(id).value.trim(); return x===""?null:(+x); };
+  const body = reset
+    ? {ym:curSummary.ym, total:null,found:null,notfound:null,error:null,cases:null,note:"",code}
+    : {ym:curSummary.ym, total:num("#adjTotal"),found:num("#adjFound"),notfound:num("#adjNotfound"),
+       error:num("#adjError"),cases:num("#adjCases"),note:$("#adjSumNote").value.trim(),code};
+  const r = await api("/api/admin/summary/adjust",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(r && r.error){ $("#adjSumMsg").textContent="✕ "+r.error; return; }
+  $("#summaryAdjModal").classList.add("hidden");
+  loadReports($("#monthSel").value||undefined);
+}
+$("#btnAdjSumSave").onclick = ()=>saveSummaryAdjust(false);
+$("#btnAdjSumReset").onclick = ()=>saveSummaryAdjust(true);
+
+/* ---------- upload — ตรวจจับคอลัมน์เลขบัตรอัตโนมัติ (ไม่มีขั้นตอนบังคับ) ---------- */
+
+/* ---------- queue + upload ---------- */
+async function loadQueue(){
+  const q = await api("/api/queue");
+  const el = $("#queueList");
+  if(!q || !q.length){
+    el.innerHTML='<div class="qempty">ยังไม่มีไฟล์ในคิว — ทำตามขั้นตอนทางซ้าย</div>';
+    $("#btnStart").disabled = true;
+    return;
+  }
+  // มีไฟล์ในคิว — เปิดปุ่มได้ ยกเว้นเพิ่งกดเริ่มไปแล้ว (ค้างสีเทาจนกว่าจะเริ่มงานชิ้นใหม่)
+  $("#btnStart").disabled = runStarted;
+  renderQueue(q);
+}
+function renderQueue(q){
+  const el = $("#queueList");
+  el.innerHTML = q.map((j,i)=>{
+    const name = j.path.split("/").pop();
+    const meta = `${j.id_col||"B"}→${j.out_col||"F"}${j.no_year?" · ไม่ใส่ปี":""}${j.start_row?` · แถว ${j.start_row}${j.end_row?"-"+j.end_row:"+"}`:""}`;
+    const cls = j.done ? "qdl-btn qdl-green" : "qdl-btn qdl-red";
+    const label = j.done ? `⬇ Download (${j.searched}ชื่อ)` : `⬇ Download`;
+    return `<div class="qitem"><span class="qname">${esc(name)}<div class="qmeta">${esc(meta)}</div></span><a class="${cls}" href="/api/download?path=${encodeURIComponent(j.path)}">${label}</a><span class="qx" data-i="${i+1}">✕</span></div>`;
+  }).join("");
+  el.querySelectorAll(".qx").forEach(x=>x.onclick=async()=>{
+    await api("/api/queue/remove",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({index:+x.dataset.i})});
+    loadQueue();
+  });
+}
+function uploadFile(file){
+  if(!file.name.toLowerCase().endsWith(".xlsx")){ $("#uploadMsg").textContent="ต้องเป็นไฟล์ .xlsx"; return; }
+  const fd = new FormData();
+  fd.append("file", file);
+  const idOverride = ($("#cfgId").value||"").trim();
+  const outOverride = ($("#cfgOut").value||"").trim();
+  if(idOverride) fd.append("id_col", idOverride);      // เว้นว่าง = ตรวจอัตโนมัติที่ฝั่งเซิร์ฟเวอร์
+  if(outOverride) fd.append("out_col", outOverride);
+  fd.append("no_year", $("#cfgNoYear").checked?"true":"false");
+  if($("#cfgStart").value) fd.append("start_row",$("#cfgStart").value);
+  if($("#cfgEnd").value) fd.append("end_row",$("#cfgEnd").value);
+  $("#uploadMsg").textContent = "กำลังอัปโหลดและตรวจหาคอลัมน์เลขบัตร...";
+  fetch("/api/upload",{method:"POST",body:fd}).then(r=>r.json()).then(d=>{
+    if(d.error){ $("#uploadMsg").textContent = "✕ "+d.error; }
+    else {
+      const j = d.job || {};
+      let msg = `✓ เพิ่มแล้ว (${d.rows??"?"} แถว)`;
+      if(d.source==="learned"){
+        msg += ` · 🧠 จำรูปแบบไฟล์นี้ได้ → เลขบัตรคอลัมน์ ${j.id_col} · เขียนผล ${j.out_col}`;
+      } else if(d.source==="detected"){
+        const det = d.detected||{};
+        msg += ` · ตรวจพบเลขบัตรคอลัมน์ ${j.id_col} (เลข 13 หลัก ${det.id_count??"?"} รายการ) → เขียนผล ${j.out_col} · จดจำรูปแบบไว้แล้ว`;
+      } else {
+        msg += ` · เลขบัตรคอลัมน์ ${j.id_col} → เขียนผล ${j.out_col}`;
+      }
+      $("#uploadMsg").textContent = msg;
+      runStarted = false;   // เพิ่มไฟล์ใหม่ = เริ่มงานชิ้นใหม่ได้ → เปิดปุ่มเริ่มค้นหา
+      $("#btnStart").disabled = false;
+      loadQueue();
+    }
+  }).catch(()=>$("#uploadMsg").textContent="อัปโหลดล้มเหลว");
+}
+const dz = $("#dropzone");
+dz.onclick = ()=> $("#fileInput").click();
+$("#fileInput").onchange = e=>{ if(e.target.files[0]) uploadFile(e.target.files[0]); };
+["dragover","dragenter"].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault(); dz.classList.add("drag");}));
+["dragleave","drop"].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove("drag");}));
+dz.addEventListener("drop",e=>{ if(e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]); });
+$("#btnClearQ").onclick = async()=>{ if(confirm("ล้างคิวทั้งหมด?")){ await api("/api/queue/clear",{method:"POST"}); loadQueue(); } };
+$("#btnReset").onclick = async()=>{
+  if($("#btnReset").disabled) return;   // กันกดซ้ำระหว่างกำลังทำงาน
+  if(!confirm("เริ่มรอบใหม่: ล้างคิวและไฟล์ที่อัปโหลดค้างไว้ เพื่อให้พร้อมรับไฟล์ใหม่\n\n(ประวัติการค้นทั้งหมดยังถูกเก็บไว้เหมือนเดิม ไม่ถูกลบ)")) return;
+  $("#btnReset").disabled = true;
+  try {
+    const r = await api("/api/run/reset",{method:"POST"});
+    if(r && r.error){ alert("✕ "+r.error); return; }
+    $("#uploadMsg").textContent = `✓ พร้อมรับไฟล์ใหม่แล้ว (ลบไฟล์ค้าง ${r.uploads_removed||0} ไฟล์ · ประวัติยังอยู่ครบ)`;
+    const sa = $("#saveAlert"); if(sa){ sa.classList.add("hidden"); }
+    runStarted = false;   // เริ่มรอบใหม่ = พร้อมเริ่มงานชิ้นใหม่ → เปิดปุ่มเริ่มค้นหา
+  } finally {
+    $("#btnReset").disabled = false;
+    loadQueue();
+  }
+};
+let runStarted = false;   // กดเริ่มค้นหาไปแล้ว → ปุ่มเทา/กดไม่ได้ จนกว่าจะเริ่มงานชิ้นใหม่
+$("#btnStart").onclick = async()=>{
+  if($("#btnStart").disabled) return;
+  $("#btnStart").disabled = true;   // ปิดปุ่มทันทีที่กด (กันกดซ้ำ + ขึ้นสีเทา)
+  const r = await api("/api/run/start",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({account:$("#acctInput").value, step_mode:$("#cfgStepMode").checked})});
+  if(r && r.error){
+    alert(r.error);
+    $("#btnStart").disabled = false;   // เริ่มไม่สำเร็จ → เปิดปุ่มคืน
+    return;
+  }
+  runStarted = true;   // เริ่มงานแล้ว — ค้างสีเทาจนกว่าจะเพิ่มไฟล์ใหม่/เริ่มรอบใหม่
+};
+
+/* ---------- run control ---------- */
+$("#btnConfirmLogin").onclick = ()=>api("/api/run/confirm-login",{method:"POST"});
+$("#btnStop").onclick = ()=>{ if(confirm("หยุดการทำงาน?")) api("/api/run/stop",{method:"POST"}); };
+$("#btnNextStep").onclick = ()=>api("/api/run/step",{method:"POST"});
+$("#btnAutoMode").onclick = ()=>api("/api/run/auto",{method:"POST"});
+$("#btnCloseBrowser").onclick = ()=>api("/api/run/close-browser",{method:"POST"});
+
+let lastState = "idle";
+let realtimeTick = 0;
+async function poll(){
+  const s = await api("/api/status");
+  if(s){
+    updateBanner(s);
+    updateSaveAlert(s);
+    if(["done","stopped","error"].includes(s.state) && lastState==="running"){
+      loadDashboard();
+      refreshQueueButtons();
+      if(ME.role==="super_admin" && !$("#view-billing").classList.contains("hidden"))
+        loadBilling($("#billMonthSel").value||undefined);
+    }
+    // เรียลไทม์: ระหว่างกำลังค้น ให้ยอดการเงิน/แดชบอร์ดที่เปิดอยู่อัปเดตเป็นช่วงๆ
+    if(s.state==="running"){
+      realtimeTick++;
+      if(realtimeTick % 5 === 0){  // ~ทุก 6 วิ
+        if(!$("#view-dashboard").classList.contains("hidden")) loadMyBilling($("#monthSel").value||undefined);
+        if(ME.role==="super_admin" && !$("#view-billing").classList.contains("hidden"))
+          loadBilling($("#billMonthSel").value||undefined);
+      }
+    }
+    lastState = s.state;
+  }
+  setTimeout(poll, 1200);
+}
+function updateSaveAlert(s){
+  const el = $("#saveAlert");
+  if(!el) return;
+  if(s.save_error){
+    el.style.cssText = "background:rgba(239,68,68,.14);color:#fca5a5;padding:12px 15px;border-radius:10px;margin-bottom:16px;border:1px solid rgba(239,68,68,.45);font-size:13px;line-height:1.7";
+    el.innerHTML = "⛔ <b>บันทึกผลลงไฟล์ไม่สำเร็จ</b><br>"+esc(s.save_error);
+    el.classList.remove("hidden");
+  } else if(s.save_warning){
+    el.style.cssText = "background:rgba(245,158,11,.12);color:#fcd9a3;padding:12px 15px;border-radius:10px;margin-bottom:16px;border:1px solid rgba(245,158,11,.4);font-size:13px;line-height:1.7";
+    el.innerHTML = "⚠ <b>คำเตือนการบันทึกไฟล์</b><br>"+esc(s.save_warning);
+    el.classList.remove("hidden");
+  } else {
+    el.classList.add("hidden");
+    el.innerHTML = "";
+  }
+}
+function updateBanner(s){
+  const banner = $("#runBanner");
+  const busy = ["launching","awaiting_login","running"].includes(s.state);
+  const visible = busy || s.browser_open || ["done","stopped","error"].includes(s.state);
+  banner.classList.toggle("hidden", !visible);
+  if(!visible){ return; }
+  const names = {launching:"กำลังเปิดเบราว์เซอร์",awaiting_login:"รอยืนยัน login",running:"กำลังค้นหา",done:"เสร็จสมบูรณ์",stopped:"หยุดแล้ว",error:"ผิดพลาด"};
+  $("#rbState").textContent = (names[s.state]||s.state) + (s.step_mode ? " · ทีละขั้น" : "");
+  // โหมดทีละขั้น: เน้นแสดงขั้นปัจจุบัน
+  if(s.awaiting_step && s.current_step){
+    $("#rbMsg").textContent = "⏸ รอกด 'ทำขั้นต่อไป': " + s.current_step;
+  } else if(s.step_mode && s.current_step && s.state==="running"){
+    $("#rbMsg").textContent = "▶ " + s.current_step;
+  } else {
+    $("#rbMsg").textContent = s.message||"";
+  }
+  $("#rbBar").style.width = (s.percent||0)+"%";
+  $("#rbNum").textContent = `${s.processed||0}/${s.total_rows||0}`;
+  $("#btnConfirmLogin").classList.toggle("hidden", s.state!=="awaiting_login");
+  $("#btnNextStep").classList.toggle("hidden", !s.awaiting_step);
+  $("#btnAutoMode").classList.toggle("hidden", !(s.step_mode && busy));
+  $("#btnStop").classList.toggle("hidden", !busy);
+  $("#btnCloseBrowser").classList.toggle("hidden", !s.browser_open);
+  if(s.account) $("#sideAccount").textContent = "👤 "+maskName(s.account);
+  if(s.log){ const lg=$("#liveLog"); lg.textContent=s.log.join("\n"); lg.scrollTop=lg.scrollHeight; }
+}
+
+async function refreshQueueButtons(){
+  const q = await api("/api/queue");
+  if(q && q.length) renderQueue(q);
+}
+
+/* ---------- history ---------- */
+async function loadHistory(){
+  const r = await api("/api/recent");
+  const rows = r ? r.searches : [];
+  $("#histTable").innerHTML = rows.length ? `<table><thead><tr><th>เวลา</th><th>บัญชี</th><th>ไฟล์</th><th>แถว</th><th>เลขบัตร</th><th>ผล</th><th>รายละเอียด</th></tr></thead><tbody>`+
+    rows.map(r=>{
+      const b = r.outcome==="found"?`พบ ${r.case_count}`:r.outcome==="error"?"ผิดพลาด":"ไม่พบ";
+      return `<tr><td>${esc(r.ts.slice(5,16).replace("T"," "))}</td><td>${esc(maskName(r.account||""))}</td><td>${esc((r.file||"").slice(0,22))}</td><td class="num">${r.row||""}</td><td>${esc(r.national_id)}</td><td>${b}</td><td>${esc((r.detail||"").slice(0,60))}</td></tr>`;
+    }).join("")+`</tbody></table>` : '<div class="qempty">ยังไม่มีประวัติ</div>';
+}
+
+/* ---------- ล้างข้อมูลแต่ละหน้า (ของตัวเอง / admin=ทั้งหมด) ---------- */
+async function clearSearches(){
+  const scopeMsg = ME.role==="super_admin"
+    ? "ล้างประวัติการค้นของ \"ทุกคน\" ทั้งระบบ?\n(สมาชิก/ทีม/อัตรา/รหัส ยังอยู่ครบ)"
+    : "ล้างประวัติการค้น \"ของคุณ\" ทั้งหมด?";
+  if(!confirm(scopeMsg + "\n\n⚠ ลบแล้วกู้คืนไม่ได้")) return;
+  const r = await api("/api/clear/searches",{method:"POST"});
+  if(r && r.ok){
+    alert(r.scope==="all" ? "✓ ล้างข้อมูลการค้นทั้งระบบแล้ว" : "✓ ล้างข้อมูลการค้นของคุณแล้ว");
+    loadDashboard();
+    if(!$("#view-history").classList.contains("hidden")) loadHistory();
+    if(ME.role==="super_admin" && !$("#view-billing").classList.contains("hidden")) loadBilling();
+  } else {
+    alert("✕ "+((r&&r.error)||"ล้มเหลว"));
+  }
+}
+$("#btnClearSearches").onclick = clearSearches;
+$("#btnClearHistory").onclick = clearSearches;
+
+/* ---------- คู่มือการใช้งาน ---------- */
+$("#btnManual").onclick = ()=>$("#manualModal").classList.remove("hidden");
+$("#btnManualClose").onclick = ()=>$("#manualModal").classList.add("hidden");
+$("#manualModal").onclick = e=>{ if(e.target.id==="manualModal") $("#manualModal").classList.add("hidden"); };
+
+/* ---------- settings ---------- */
+async function loadSettings(){
+  const s = await api("/api/settings");
+  if(!s) return;
+  $("#setDisplayName").value = s.display_name||"";
+  $("#setAccount").value = s.account||"";
+  $("#setBind").value = s.bind_host||"127.0.0.1";
+  $("#setPort").value = s.port||8770;
+  if($("#setUpdateUrl")) $("#setUpdateUrl").value = s.update_url||"";
+  if($("#curVersion")) $("#curVersion").textContent = s.version||"—";
+  if(s.version) $("#sideVersion").textContent = "v"+s.version;
+  if(ME.role==="super_admin"){
+    const cs = await api("/api/action-code/state");
+    $("#codeState").innerHTML = (cs && cs.has_code)
+      ? '<span class="badge b-found">ตั้งรหัสแล้ว</span> เปลี่ยนได้โดยใส่รหัสใหม่ด้านล่าง'
+      : '<span class="badge b-err">ยังไม่ได้ตั้งรหัส</span> ต้องตั้งก่อนจึงจะล้างทั้งหมด/แก้ไขจำนวนได้';
+  }
+}
+
+$("#btnSaveCode").onclick = async ()=>{
+  const code = $("#newActionCode").value;
+  const r = await api("/api/admin/action-code",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});
+  if(r && r.error){ $("#codeMsg").textContent = "✕ "+r.error; return; }
+  $("#codeMsg").textContent = code ? "✓ บันทึกรหัสแล้ว" : "✓ ลบรหัสแล้ว";
+  $("#newActionCode").value = "";
+  loadSettings();
+};
+
+$("#btnClearAll").onclick = async ()=>{
+  const code = $("#clearAllCode").value;
+  if(!code){ $("#clearAllMsg").textContent = "กรุณาใส่รหัสยืนยัน"; return; }
+  if(!confirm("⚠ ล้างข้อมูลทั้งหมด (ประวัติ+คิว+ไฟล์อัปโหลด) ของทั้งระบบ?\n\nกู้คืนไม่ได้!")) return;
+  const r = await api("/api/clear/all",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({code})});
+  if(r && r.error){ $("#clearAllMsg").textContent = "✕ "+r.error; return; }
+  $("#clearAllCode").value = "";
+  $("#clearAllMsg").textContent = `✓ ล้างข้อมูลทั้งหมดแล้ว (ลบไฟล์อัปโหลด ${r.uploads_removed} ไฟล์)`;
+  loadDashboard();
+};
+$("#btnSaveSettings").onclick = async()=>{
+  const body = {display_name:$("#setDisplayName").value,account:$("#setAccount").value,bind_host:$("#setBind").value,port:+$("#setPort").value};
+  if(ME.role==="super_admin" && $("#setUpdateUrl")) body.update_url = $("#setUpdateUrl").value;
+  const r = await api("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(r){
+    $("#setMsg").textContent = "✓ บันทึกแล้ว (พอร์ต/เครือข่ายมีผลเมื่อเปิดโปรแกรมใหม่)";
+    if($("#setDisplayName").value) $("#sideAccount").textContent = "👤 "+$("#setDisplayName").value;
+  } else {
+    $("#setMsg").textContent = "ล้มเหลว";
+  }
+};
+$("#btnCheckUpdate").onclick = async()=>{
+  $("#updateMsg").textContent = "กำลังตรวจสอบ...";
+  const v = await api("/api/version");
+  if(!v){ $("#updateMsg").textContent = "✕ ตรวจสอบไม่ได้"; return; }
+  if($("#curVersion")) $("#curVersion").textContent = v.version||"—";
+  if(!v.checked){
+    $("#updateMsg").innerHTML = v.error
+      ? "⚠ ตรวจสอบออนไลน์ไม่ได้ ("+esc(v.error)+")"
+      : "ยังไม่ได้ตั้ง URL ตรวจสอบอัปเดต (Super Admin ตั้งได้ด้านล่าง)";
+    return;
+  }
+  if(v.update_available){
+    const link = v.download_url ? ` — <a class="link" href="${esc(v.download_url)}" target="_blank">ดาวน์โหลด v${esc(v.latest)}</a>` : "";
+    $("#updateMsg").innerHTML = `🎉 มีเวอร์ชันใหม่ <b>v${esc(v.latest)}</b>${link}`+(v.notes?`<div class="muted" style="font-size:12px">${esc(v.notes)}</div>`:"");
+  } else {
+    $("#updateMsg").textContent = "✓ ใช้เวอร์ชันล่าสุดอยู่แล้ว (v"+(v.version||"")+")";
+  }
+};
+$("#btnChangePw").onclick = async()=>{
+  const r = await api("/api/password",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({current:$("#pwCur").value,new:$("#pwNew").value})});
+  if(r && r.error){ $("#pwMsg").textContent="✕ "+r.error; }
+  else { $("#pwMsg").textContent="✓ เปลี่ยนรหัสผ่านแล้ว"; $("#pwCur").value="";$("#pwNew").value=""; }
+};
+
+/* ========== MEMBERS (admin) ========== */
+let editingMemberId = null;
+
+async function loadMembers(){
+  const members = await api("/api/admin/members");
+  if(!members) return;
+  const el = $("#memberList");
+  if(!members.length){
+    el.innerHTML = '<div class="qempty">ยังไม่มีสมาชิก</div>';
+    return;
+  }
+  const roleLabel = r => r==="super_admin"?'<span class="badge b-found">Super Admin</span>':'<span class="badge b-none">Member</span>';
+  const statusLabel = a => a?'<span class="badge b-found">ใช้งาน</span>':'<span class="badge b-err">ปิดใช้งาน</span>';
+  el.innerHTML = `<table><thead><tr><th>ID</th><th>ชื่อผู้ใช้</th><th>ชื่อที่แสดง</th><th>สิทธิ์</th><th class="num">อัตรา (฿/ชื่อ)</th><th>สถานะ</th><th>สร้างเมื่อ</th><th>จัดการ</th></tr></thead><tbody>`+
+    members.map(m=>`<tr>
+      <td>${m.id}</td>
+      <td>${esc(m.username)}</td>
+      <td>${esc(m.display_name||"—")}</td>
+      <td>${roleLabel(m.role)}</td>
+      <td class="num">${m.rate_per_name!=null ? m.rate_per_name : '<span class="muted">ทั่วไป</span>'}</td>
+      <td>${statusLabel(m.active)}</td>
+      <td>${esc((m.created_at||"").slice(0,10))}</td>
+      <td style="white-space:nowrap">
+        <button class="btn-ghost btn-sm" onclick="editMember(${m.id})">แก้ไข</button>
+        ${m.id !== ME.id ? `<button class="btn-ghost btn-sm" onclick="toggleMember(${m.id},${m.active?0:1})">${m.active?'ปิดใช้งาน':'เปิดใช้งาน'}</button>
+        <button class="btn-danger btn-sm" onclick="deleteMember(${m.id},'${esc(m.username)}')">ลบ</button>` : '<span class="muted">(บัญชีคุณ)</span>'}
+      </td>
+    </tr>`).join("")+`</tbody></table>`;
+}
+
+$("#btnAddMember").onclick = ()=>{
+  editingMemberId = null;
+  $("#memberModalTitle").textContent = "เพิ่มสมาชิก";
+  $("#mUsername").value = "";
+  $("#mUsername").disabled = false;
+  $("#mDisplayName").value = "";
+  $("#mPassword").value = "";
+  $("#mPassword").placeholder = "รหัสผ่าน (≥ 6 ตัว)";
+  $("#mRole").value = "member";
+  $("#mRate").value = "";
+  $("#memberMsg").textContent = "";
+  $("#memberModal").classList.remove("hidden");
+};
+
+window.editMember = async (id)=>{
+  const members = await api("/api/admin/members");
+  const m = members.find(x=>x.id===id);
+  if(!m) return;
+  editingMemberId = id;
+  $("#memberModalTitle").textContent = "แก้ไขสมาชิก: "+m.username;
+  $("#mUsername").value = m.username;
+  $("#mUsername").disabled = true;
+  $("#mDisplayName").value = m.display_name||"";
+  $("#mPassword").value = "";
+  $("#mPassword").placeholder = "เว้นว่าง = ไม่เปลี่ยน";
+  $("#mRole").value = m.role;
+  $("#mRate").value = m.rate_per_name != null ? m.rate_per_name : "";
+  $("#memberMsg").textContent = "";
+  $("#memberModal").classList.remove("hidden");
+};
+
+window.deleteMember = async (id, name)=>{
+  if(!confirm(`ลบสมาชิก "${name}" ออกจากระบบถาวร?\n\n(ประวัติการค้นที่เคยทำจะยังอยู่ แต่จะไม่ผูกกับบัญชีนี้อีก)`)) return;
+  const r = await api(`/api/admin/members/${id}`,{method:"DELETE"});
+  if(r && r.error){ alert("✕ "+r.error); return; }
+  loadMembers();
+};
+
+window.toggleMember = async (id, active)=>{
+  const r = await api(`/api/admin/members/${id}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify({active})});
+  if(r && r.error){ alert("✕ "+r.error); return; }
+  loadMembers();
+};
+
+$("#btnMemberSave").onclick = async ()=>{
+  const rateVal = $("#mRate").value.trim();
+  const data = {
+    username: $("#mUsername").value.trim(),
+    display_name: $("#mDisplayName").value.trim(),
+    password: $("#mPassword").value,
+    role: $("#mRole").value,
+    rate_per_name: rateVal !== "" ? parseFloat(rateVal) : null,
+  };
+  let r;
+  if(editingMemberId){
+    r = await api(`/api/admin/members/${editingMemberId}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+  } else {
+    r = await api("/api/admin/members",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(data)});
+  }
+  if(r && r.error){
+    $("#memberMsg").textContent = "✕ "+r.error;
+  } else {
+    $("#memberModal").classList.add("hidden");
+    loadMembers();
+  }
+};
+
+$("#btnMemberCancel").onclick = ()=>{
+  $("#memberModal").classList.add("hidden");
+};
+
+/* ========== BILLING (admin) ========== */
+async function loadBilling(ym){
+  const cfg = await api("/api/admin/billing/config");
+  if(cfg) $("#billRate").value = cfg.rate_per_name;
+
+  const s = await api("/api/admin/billing/summary"+(ym?("?ym="+ym):""));
+  if(!s) return;
+  const sel = $("#billMonthSel");
+  if(!ym){
+    sel.innerHTML = (s.months||[]).map(m=>`<option value="${m}">${fmtMonth(m)}</option>`).join("") || `<option>—</option>`;
+    sel.onchange = ()=>loadBilling(sel.value);
+  }
+  $("#billTotalCount").textContent = fmtNum(s.total_count);
+  $("#billTotalAmount").textContent = fmtBaht(s.total_amount);
+  $("#billRateDisp").textContent = s.rate;
+
+  const members = s.members||[];
+  const el = $("#billMemberTable");
+  if(!members.length){
+    el.innerHTML = '<div class="qempty">ไม่มีข้อมูลเดือนนี้</div>';
+  } else {
+    const curYm = sel.value||s.ym;
+    el.innerHTML = `<table><thead><tr><th>สมาชิก</th><th>ชื่อที่แสดง</th><th class="num">จำนวนค้น</th><th class="num">อัตรา (฿)</th><th class="num">ยอด (฿)</th><th>จัดการ</th></tr></thead><tbody>`+
+      members.map(m=>{
+        const adj = m.adjusted ? ` <span class="badge b-amber" title="${esc(m.note||'')}">แก้ไขแล้ว</span>` : "";
+        const rawHint = m.adjusted && m.raw_count!=null && m.raw_count!==m.count ? `<div class="muted" style="font-size:11px">จริง ${fmtNum(m.raw_count)}</div>` : "";
+        return `<tr>
+        <td>${esc(m.username)}</td>
+        <td>${esc(m.display_name||"—")}${adj}</td>
+        <td class="num">${fmtNum(m.count)}${rawHint}</td>
+        <td class="num">${m.rate}</td>
+        <td class="num bill-amount">${fmtBaht(m.amount)}</td>
+        <td style="white-space:nowrap">
+          <button class="btn-ghost btn-sm" onclick="showBillDetail(${m.user_id},'${curYm}')">ดูรายวัน</button>
+          <button class="btn-ghost btn-sm" onclick="openAdjust(${m.user_id},'${curYm}')">✎ แก้ไขยอด</button>
+        </td>
+      </tr>`;}).join("")+
+      `<tr class="bill-total-row"><td colspan="2"><b>รวมทั้งหมด</b></td><td class="num"><b>${fmtNum(s.total_count)}</b></td><td></td><td class="num"><b>${fmtBaht(s.total_amount)}</b></td><td></td></tr>`+
+      `</tbody></table>`;
+  }
+  $("#billDetailCard").classList.add("hidden");
+  loadTeams();
+}
+
+window.showBillDetail = async (uid, ym)=>{
+  const d = await api(`/api/admin/billing/detail/${uid}?ym=${ym}`);
+  if(!d) return;
+  const card = $("#billDetailCard");
+  card.classList.remove("hidden");
+  $("#billDetailTitle").textContent = `รายละเอียดรายวัน — ${d.display_name||d.username} (${fmtMonth(ym)})`;
+  const daily = d.daily||[];
+  if(!daily.length){
+    $("#billDetailTable").innerHTML = '<div class="qempty">ไม่มีข้อมูล</div>';
+    $("#billDetailTotal").textContent = "";
+    return;
+  }
+  $("#billDetailTable").innerHTML = `<table><thead><tr><th>วันที่</th><th class="num">จำนวนค้น</th><th class="num">อัตรา (฿)</th><th class="num">ยอด (฿)</th></tr></thead><tbody>`+
+    daily.map(r=>`<tr><td>${r.date}</td><td class="num">${fmtNum(r.count)}</td><td class="num">${d.rate}</td><td class="num">${fmtBaht(r.amount)}</td></tr>`).join("")+
+    `</tbody></table>`;
+  $("#billDetailTotal").textContent = `รวมทั้งเดือน: ${fmtNum(d.total_count)} รายชื่อ = ${fmtBaht(d.total_amount)} บาท`;
+  card.scrollIntoView({behavior:"smooth"});
+};
+
+/* ---------- adjust billing (Super Admin) ---------- */
+let adjustCtx = {uid:null, ym:null};
+
+window.openAdjust = async (uid, ym)=>{
+  adjustCtx = {uid, ym};
+  const d = await api(`/api/admin/billing/detail/${uid}?ym=${ym}`);
+  if(!d) return;
+  $("#adjustTitle").textContent = `แก้ไขยอด — ${d.display_name||d.username} (${fmtMonth(ym)})`;
+  $("#adjustRawInfo").innerHTML = `ค่าจริงจากระบบ: <b>${fmtNum(d.raw_count!=null?d.raw_count:d.total_count)}</b> รายชื่อ · อัตรา ${d.rate} ฿/ชื่อ = <b>${fmtBaht((d.raw_count!=null?d.raw_count:d.total_count)*d.rate)}</b> ฿`;
+  const adj = d.adjust || {};
+  $("#adjCount").value = adj.adj_count != null ? adj.adj_count : "";
+  $("#adjAmount").value = adj.adj_amount != null ? adj.adj_amount : "";
+  $("#adjNote").value = adj.note || "";
+  $("#adjCode").value = "";
+  $("#adjustMsg").textContent = "";
+  $("#adjustModal").classList.remove("hidden");
+};
+
+async function saveAdjust(reset){
+  const {uid, ym} = adjustCtx;
+  if(!uid) return;
+  const code = $("#adjCode").value;
+  if(!code){ $("#adjustMsg").textContent = "กรุณาใส่รหัสยืนยัน"; return; }
+  const body = reset
+    ? {ym, adj_count:null, adj_amount:null, note:"", code}
+    : {ym, adj_count:$("#adjCount").value, adj_amount:$("#adjAmount").value, note:$("#adjNote").value.trim(), code};
+  const r = await api(`/api/admin/billing/adjust/${uid}`,{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(r && r.error){ $("#adjustMsg").textContent = "✕ "+r.error; return; }
+  $("#adjustModal").classList.add("hidden");
+  loadBilling($("#billMonthSel").value||undefined);
+}
+$("#btnAdjSave").onclick = ()=>saveAdjust(false);
+$("#btnAdjReset").onclick = ()=>saveAdjust(true);
+$("#btnAdjCancel").onclick = ()=>$("#adjustModal").classList.add("hidden");
+
+$("#btnSaveRate").onclick = async ()=>{
+  const rate = parseFloat($("#billRate").value);
+  if(isNaN(rate) || rate < 0){ $("#rateMsg").textContent = "กรุณาใส่ตัวเลขที่ถูกต้อง"; return; }
+  const r = await api("/api/admin/billing/config",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify({rate_per_name:rate})});
+  if(r){
+    $("#rateMsg").textContent = "✓ บันทึกแล้ว";
+    loadBilling($("#billMonthSel").value||undefined);
+  }
+};
+
+/* ========== TEAMS (admin — inside billing) ========== */
+let editingTeamId = null;
+let allMembersCache = [];
+
+async function loadTeams(){
+  const ym = $("#billMonthSel").value || "";
+  const teams = await api("/api/admin/teams");
+  const el = $("#teamList");
+  if(!teams || !teams.length){
+    el.innerHTML = '<div class="qempty">ยังไม่มีทีม — กดปุ่ม "+ สร้างทีม" เพื่อจัดกลุ่ม</div>';
+    return;
+  }
+  let html = "";
+  for(const t of teams){
+    const memberNames = t.members.map(m=>esc(m.display_name||m.username)).join(", ") || "(ไม่มีสมาชิก)";
+    const bill = await api(`/api/admin/teams/${t.id}/billing?ym=${ym}`);
+    const perPerson = bill ? fmtBaht(bill.per_person) : "—";
+    const totalAmt = bill ? fmtBaht(bill.total_amount) : "—";
+    const totalCnt = bill ? fmtNum(bill.total_count) : "0";
+    const n = bill ? bill.member_count : t.members.length;
+    const teamRateLabel = t.rate_per_name != null ? `${t.rate_per_name} ฿/ชื่อ` : "ใช้อัตราทั่วไป";
+
+    html += `<div class="team-card">
+      <div class="team-header">
+        <div>
+          <div class="team-name">${esc(t.name)} <span class="muted" style="font-size:12px;font-weight:400">— อัตราทีม: ${teamRateLabel}</span></div>
+          <div class="team-members-text">${memberNames}</div>
+        </div>
+        <div style="display:flex;gap:8px">
+          <button class="btn-ghost btn-sm" onclick="openEditTeam(${t.id})">แก้ไข</button>
+          <button class="btn-danger btn-sm" onclick="deleteTeam(${t.id},'${esc(t.name)}')">ลบ</button>
+        </div>
+      </div>
+      <div class="team-billing">
+        <div class="team-stat"><span class="muted">ค้นรวม</span><b>${totalCnt}</b></div>
+        <div class="team-stat"><span class="muted">ยอดรวม</span><b>${totalAmt} ฿</b></div>
+        <div class="team-stat"><span class="muted">÷ ${n} คน</span></div>
+        <div class="team-stat team-per-person"><span class="muted">คนละ</span><b>${perPerson} ฿</b></div>
+      </div>`;
+
+    if(bill && bill.members && bill.members.length){
+      html += `<div class="team-detail-table"><table><thead><tr><th>สมาชิก</th><th class="num">อัตรา (฿)</th><th class="num">ค้น</th><th class="num">ยอดจริง (฿)</th><th class="num">จ่ายเท่ากัน (฿)</th></tr></thead><tbody>`;
+      for(const m of bill.members){
+        html += `<tr><td>${esc(m.display_name||m.username)}</td><td class="num">${m.rate}</td><td class="num">${fmtNum(m.count)}</td><td class="num">${fmtBaht(m.amount)}</td><td class="num bill-amount">${perPerson}</td></tr>`;
+      }
+      html += `</tbody></table>`;
+
+      // daily breakdown per member
+      for(const m of bill.members){
+        if(m.daily && m.daily.length){
+          html += `<details style="margin-top:8px"><summary style="cursor:pointer;font-size:12.5px;color:var(--acc)">📅 รายวัน — ${esc(m.display_name||m.username)}</summary>`;
+          html += `<table style="margin-top:6px"><thead><tr><th>วันที่</th><th class="num">จำนวนค้น</th><th class="num">ยอด (฿)</th></tr></thead><tbody>`;
+          for(const d of m.daily){
+            html += `<tr><td>${d.date}</td><td class="num">${fmtNum(d.count)}</td><td class="num">${fmtBaht(d.amount)}</td></tr>`;
+          }
+          html += `</tbody></table></details>`;
+        }
+      }
+      html += `</div>`;
+    }
+    html += `</div>`;
+  }
+  el.innerHTML = html;
+}
+
+$("#btnAddTeam").onclick = async ()=>{
+  editingTeamId = null;
+  $("#teamModalTitle").textContent = "สร้างทีม";
+  $("#tName").value = "";
+  $("#tRate").value = "";
+  $("#teamMsg").textContent = "";
+  await renderTeamMemberChecks([]);
+  $("#teamModal").classList.remove("hidden");
+};
+
+async function renderTeamMemberChecks(selectedIds){
+  const members = await api("/api/admin/members");
+  allMembersCache = members || [];
+  const el = $("#tMemberChecks");
+  el.innerHTML = allMembersCache.filter(m=>m.active).map(m=>{
+    const checked = selectedIds.includes(m.id) ? "checked" : "";
+    return `<label class="chk-row"><input type="checkbox" value="${m.id}" ${checked}> ${esc(m.display_name||m.username)} <span class="muted">(${m.username})</span></label>`;
+  }).join("");
+}
+
+function getSelectedTeamMembers(){
+  return Array.from($("#tMemberChecks").querySelectorAll("input:checked")).map(el=>+el.value);
+}
+
+window.openEditTeam = async (id)=>{
+  const teams = await api("/api/admin/teams");
+  const t = teams.find(x=>x.id===id);
+  if(!t) return;
+  editingTeamId = id;
+  $("#teamModalTitle").textContent = "แก้ไขทีม: "+t.name;
+  $("#tName").value = t.name;
+  $("#tRate").value = t.rate_per_name != null ? t.rate_per_name : "";
+  $("#teamMsg").textContent = "";
+  await renderTeamMemberChecks(t.members.map(m=>m.id));
+  $("#teamModal").classList.remove("hidden");
+};
+
+window.deleteTeam = async (id, name)=>{
+  if(!confirm(`ลบทีม "${name}" ?`)) return;
+  await api(`/api/admin/teams/${id}`,{method:"DELETE"});
+  loadTeams();
+};
+
+$("#btnTeamSave").onclick = async ()=>{
+  const name = $("#tName").value.trim();
+  if(!name){ $("#teamMsg").textContent = "กรุณาตั้งชื่อทีม"; return; }
+  const memberIds = getSelectedTeamMembers();
+  const tRateVal = $("#tRate").value.trim();
+  const body = {name, member_ids:memberIds, rate_per_name: tRateVal !== "" ? parseFloat(tRateVal) : null};
+  let r;
+  if(editingTeamId){
+    r = await api(`/api/admin/teams/${editingTeamId}`,{method:"PUT",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  } else {
+    r = await api("/api/admin/teams",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  }
+  if(r && r.error){
+    $("#teamMsg").textContent = "✕ "+r.error;
+  } else {
+    $("#teamModal").classList.add("hidden");
+    loadTeams();
+  }
+};
+
+$("#btnTeamCancel").onclick = ()=>{
+  $("#teamModal").classList.add("hidden");
+};
+
+/* ---------- charts (vanilla SVG/DOM) ---------- */
+function drawBars(el, data){
+  if(!data || !data.length){ el.innerHTML='<div class="qempty">ไม่มีข้อมูล</div>'; return; }
+  const max = Math.max(...data.map(d=>d.y),1);
+  el.innerHTML = `<div class="bars">`+data.map(d=>
+    `<div class="bar-col"><div class="bar" style="height:${Math.round(100*d.y/max)}%" title="${d.y}"></div><div class="bar-x">${esc(d.x)}</div></div>`
+  ).join("")+`</div>`;
+}
+function drawDonut(el, segs){
+  const total = segs.reduce((a,s)=>a+s.value,0);
+  if(!total){ el.innerHTML='<div class="qempty">ไม่มีข้อมูล</div>'; return; }
+  const R=70, C=2*Math.PI*R; let off=0;
+  const circles = segs.map(s=>{
+    const len = C*s.value/total;
+    const c = `<circle r="${R}" cx="90" cy="90" fill="none" stroke="${s.color}" stroke-width="26"
+      stroke-dasharray="${len} ${C-len}" stroke-dashoffset="${-off}" transform="rotate(-90 90 90)"/>`;
+    off += len; return c;
+  }).join("");
+  const legend = segs.map(s=>`<div class="legend-row"><span class="dot" style="background:${s.color}"></span>${s.label} <b style="margin-left:auto">${s.value}</b> <span class="muted">(${Math.round(100*s.value/total)}%)</span></div>`).join("");
+  el.innerHTML = `<div class="donut-wrap"><svg width="180" height="180" viewBox="0 0 180 180">${circles}
+    <text x="90" y="86" text-anchor="middle" fill="#e6edf7" font-size="26" font-weight="700">${total}</text>
+    <text x="90" y="106" text-anchor="middle" fill="#8295b3" font-size="12">รายการ</text></svg>
+    <div class="legend" style="flex:1">${legend}</div></div>`;
+}
+
+/* ---------- init (auth-controlled) ---------- */
+let __booted=false;
+function bootApp(){ if(__booted) return; __booted=true; loadMe().then(()=>{ loadDashboard(); poll(); }); }
+
+
+/* ===== auth screen control (single-page) ===== */
+function showAuth(mode){
+  document.getElementById('screen-app').classList.add('hidden');
+  document.getElementById('screen-auth').classList.remove('hidden');
+  var login = mode!=='setup';
+  document.getElementById('authLoginBox').classList.toggle('hidden', !login);
+  document.getElementById('authSetupBox').classList.toggle('hidden', login);
+}
+function showApp(){
+  document.getElementById('screen-auth').classList.add('hidden');
+  document.getElementById('screen-app').classList.remove('hidden');
+  bootApp();
+}
+function _setErr(id,msg){ var e=document.getElementById(id); if(!e) return; e.textContent=msg||''; e.style.display=msg?'block':'none'; }
+async function checkAuth(){
+  try{ var r=await fetch('/api/me'); if(r.ok){ showApp(); return; } }catch(e){}
+  var st={configured:true};
+  try{ st=await (await fetch('/api/auth/state')).json(); }catch(e){}
+  showAuth(st.configured ? 'login' : 'setup');
+}
+document.getElementById('authLoginForm').addEventListener('submit', async function(e){
+  e.preventDefault(); _setErr('authLoginErr','');
+  var body={username:document.getElementById('authLoginUser').value.trim(), password:document.getElementById('authLoginPw').value, remember:document.getElementById('authRemember').checked};
+  var r=await fetch('/api/login',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  var d={}; try{ d=await r.json(); }catch(e){}
+  if(r.ok && d.ok){ document.getElementById('authLoginPw').value=''; showApp(); }
+  else { _setErr('authLoginErr', d.error||'เข้าสู่ระบบไม่สำเร็จ'); }
+});
+document.getElementById('authSetupForm').addEventListener('submit', async function(e){
+  e.preventDefault(); _setErr('authSetupErr','');
+  var body={username:document.getElementById('suUser').value.trim(), display_name:document.getElementById('suName').value.trim(), password:document.getElementById('suPw').value, password2:document.getElementById('suPw2').value};
+  var r=await fetch('/api/setup',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify(body)});
+  var d={}; try{ d=await r.json(); }catch(e){}
+  if(r.ok && d.ok){ showApp(); }
+  else { _setErr('authSetupErr', d.error||'สร้างบัญชีไม่สำเร็จ'); }
+});
+(function(){ var lo=document.getElementById('btnLogout');
+  if(lo) lo.addEventListener('click', async function(e){ e.preventDefault(); try{ await fetch('/api/logout',{method:'POST'}); }catch(e){} location.reload(); });
+})();
+/* ปุ่มดู/ซ่อนรหัสผ่าน (ทุกช่องที่มี .pw-eye) */
+document.querySelectorAll('.pw-eye').forEach(function(btn){
+  btn.addEventListener('click', function(){
+    var t = document.getElementById(btn.dataset.target);
+    if(!t) return;
+    if(t.type === 'password'){ t.type = 'text'; btn.textContent = '🙈'; btn.title = 'ซ่อนรหัสผ่าน'; }
+    else { t.type = 'password'; btn.textContent = '👁'; btn.title = 'ดูรหัสผ่าน'; }
+  });
+});
+checkAuth();
+
+</script>
+</body>
+</html>

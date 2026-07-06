@@ -1,0 +1,994 @@
+"""CRIMES Search — เว็บแอปควบคุมการค้นอัตโนมัติ (รันบนเครื่องผู้ใช้)
+ระบบสมาชิก Super Admin + Member พร้อมระบบคิดค่าใช้จ่าย
+"""
+import json
+import re
+import sys
+import threading
+import urllib.request
+from datetime import timedelta
+from functools import wraps
+from pathlib import Path
+
+from flask import (Flask, jsonify, redirect, render_template, request,
+                   send_file, session, url_for)
+from werkzeug.utils import secure_filename
+
+# ให้ backend/ อยู่บน import path เสมอ (รองรับทั้ง `python backend/server.py` และ `python -m backend.server`)
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+
+import config  # noqa: E402
+import auth  # noqa: E402
+import db  # noqa: E402
+import engine  # noqa: E402  (เครื่องมือค้นอัตโนมัติ — เดิมชื่อ crimes_auto)
+from worker import manager  # noqa: E402
+
+UPLOAD_DIR = config.UPLOAD_DIR
+
+# ล็อกกันการ "เริ่มรอบใหม่" ทำงานซ้อนกัน (กดปุ่มซ้ำเร็ว ๆ)
+_reset_lock = threading.Lock()
+
+# frontend แยกโฟลเดอร์ — ชี้ Flask ไปที่ ../frontend
+app = Flask(
+    __name__,
+    template_folder=str(config.TEMPLATE_DIR),
+    static_folder=str(config.STATIC_DIR),
+)
+app.secret_key = auth.get_secret_key()
+app.config["MAX_CONTENT_LENGTH"] = 64 * 1024 * 1024  # 64MB
+# อายุของ session แบบ "จดจำการเข้าใช้งาน" (เมื่อผู้ใช้เลือกจดจำรหัส CRIMES AUTO)
+app.permanent_session_lifetime = timedelta(days=30)
+
+db.init_db()
+
+
+# ---------------- auth helpers ----------------
+def login_required(f):
+    @wraps(f)
+    def wrap(*a, **k):
+        if not session.get("user_id"):
+            if request.path.startswith("/api/"):
+                return jsonify({"error": "unauthorized"}), 401
+            return redirect(url_for("login"))
+        return f(*a, **k)
+    return wrap
+
+
+def admin_required(f):
+    @wraps(f)
+    def wrap(*a, **k):
+        if not session.get("user_id"):
+            if request.path.startswith("/api/"):
+                return jsonify({"error": "unauthorized"}), 401
+            return redirect(url_for("login"))
+        if session.get("role") != "super_admin":
+            return jsonify({"error": "ไม่มีสิทธิ์ (ต้องเป็น Super Admin)"}), 403
+        return f(*a, **k)
+    return wrap
+
+
+def current_user():
+    uid = session.get("user_id")
+    if uid:
+        return db.get_user(uid)
+    return None
+
+
+@app.after_request
+def no_cache(resp):
+    resp.headers["Cache-Control"] = "no-store"
+    resp.headers["X-Content-Type-Options"] = "nosniff"
+    resp.headers["X-Frame-Options"] = "DENY"
+    return resp
+
+
+# ---------------- pages ----------------
+@app.route("/")
+def index():
+    # เสิร์ฟ Single-Page HTML ไฟล์เดียว — การ login/setup จัดการฝั่ง client ผ่าน JSON API
+    return send_file(config.FRONTEND_DIR / "index.html")
+
+
+@app.route("/setup", methods=["GET", "POST"])
+def setup():
+    if auth.is_configured():
+        return redirect(url_for("login"))
+    if request.method == "POST":
+        username = (request.form.get("username") or "").strip()
+        pw = request.form.get("password", "")
+        pw2 = request.form.get("password2", "")
+        display = (request.form.get("display_name") or "").strip()
+        if not username or len(username) < 3:
+            return render_template("login.html", setup=True, error="ชื่อผู้ใช้อย่างน้อย 3 ตัวอักษร")
+        if len(pw) < 6:
+            return render_template("login.html", setup=True, error="รหัสผ่านอย่างน้อย 6 ตัว")
+        if pw != pw2:
+            return render_template("login.html", setup=True, error="รหัสผ่านไม่ตรงกัน")
+        uid = db.create_user(username, pw, display_name=display, role="super_admin")
+        session["user_id"] = uid
+        session["username"] = username
+        session["role"] = "super_admin"
+        session["display_name"] = display
+        session.permanent = False
+        return redirect(url_for("index"))
+    return render_template("login.html", setup=True)
+
+
+@app.route("/login", methods=["GET", "POST"])
+def login():
+    if not auth.is_configured():
+        return redirect(url_for("setup"))
+    if request.method == "POST":
+        username = (request.form.get("username") or "").strip()
+        pw = request.form.get("password", "")
+        user = db.verify_user(username, pw)
+        if user:
+            session["user_id"] = user["id"]
+            session["username"] = user["username"]
+            session["role"] = user["role"]
+            session["display_name"] = user["display_name"]
+            session.permanent = False
+            return redirect(url_for("index"))
+        return render_template("login.html", error="ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
+    return render_template("login.html")
+
+
+@app.route("/logout", methods=["POST", "GET"])
+def logout():
+    session.clear()
+    return redirect(url_for("login"))
+
+
+# ---------------- API: auth (สำหรับ Single-Page HTML) ----------------
+@app.route("/api/auth/state")
+def api_auth_state():
+    return jsonify({
+        "configured": auth.is_configured(),
+        "authed": bool(session.get("user_id")),
+    })
+
+
+@app.route("/api/login", methods=["POST"])
+def api_login():
+    if not auth.is_configured():
+        return jsonify({"error": "ยังไม่ได้ตั้งค่าระบบ"}), 400
+    data = request.json or {}
+    username = (data.get("username") or "").strip()
+    pw = data.get("password", "")
+    user = db.verify_user(username, pw)
+    if not user:
+        return jsonify({"error": "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"}), 401
+    session["user_id"] = user["id"]
+    session["username"] = user["username"]
+    session["role"] = user["role"]
+    session["display_name"] = user["display_name"]
+    # จดจำการเข้าใช้งาน CRIMES AUTO ถ้าผู้ใช้เลือก (คงล็อกอินได้นานตาม permanent_session_lifetime)
+    session.permanent = bool(data.get("remember"))
+    return jsonify({"ok": True})
+
+
+@app.route("/api/setup", methods=["POST"])
+def api_setup():
+    if auth.is_configured():
+        return jsonify({"error": "ระบบถูกตั้งค่าแล้ว"}), 400
+    data = request.json or {}
+    username = (data.get("username") or "").strip()
+    pw = data.get("password", "")
+    pw2 = data.get("password2", "")
+    display = (data.get("display_name") or "").strip()
+    if not username or len(username) < 3:
+        return jsonify({"error": "ชื่อผู้ใช้อย่างน้อย 3 ตัวอักษร"}), 400
+    if len(pw) < 6:
+        return jsonify({"error": "รหัสผ่านอย่างน้อย 6 ตัว"}), 400
+    if pw != pw2:
+        return jsonify({"error": "รหัสผ่านไม่ตรงกัน"}), 400
+    uid = db.create_user(username, pw, display_name=display, role="super_admin")
+    session["user_id"] = uid
+    session["username"] = username
+    session["role"] = "super_admin"
+    session["display_name"] = display
+    session.permanent = False
+    return jsonify({"ok": True})
+
+
+@app.route("/api/logout", methods=["POST"])
+def api_logout():
+    session.clear()
+    return jsonify({"ok": True})
+
+
+# ---------------- helper: ตรวจรหัสยืนยัน ----------------
+def _check_action_code(data):
+    """คืน None ถ้าผ่าน, หรือ (response, status) ถ้าไม่ผ่าน"""
+    if not db.has_action_code():
+        return jsonify({"error": "Super Admin ยังไม่ได้ตั้งรหัสยืนยัน (ตั้งที่หน้าตั้งค่า)"}), 400
+    if not db.verify_action_code((data or {}).get("code", "")):
+        return jsonify({"error": "รหัสยืนยันไม่ถูกต้อง"}), 403
+    return None
+
+
+# ---------------- API: รหัสยืนยัน ----------------
+@app.route("/api/action-code/state")
+@login_required
+def api_action_code_state():
+    return jsonify({"has_code": db.has_action_code()})
+
+
+@app.route("/api/admin/action-code", methods=["POST"])
+@admin_required
+def api_set_action_code():
+    data = request.json or {}
+    code = (data.get("code") or "").strip()
+    if code and len(code) < 4:
+        return jsonify({"error": "รหัสอย่างน้อย 4 ตัว"}), 400
+    db.set_action_code(code)
+    return jsonify({"ok": True, "has_code": db.has_action_code()})
+
+
+# ---------------- API: ล้างข้อมูล ----------------
+@app.route("/api/clear/searches", methods=["POST"])
+@login_required
+def api_clear_searches():
+    """ล้างประวัติการค้น — สมาชิก: ของตัวเอง / Super Admin: ทั้งระบบ"""
+    if session.get("role") == "super_admin":
+        db.clear_search_history(user_id=None)
+        scope = "all"
+    else:
+        db.clear_search_history(user_id=session.get("user_id"))
+        scope = "self"
+    return jsonify({"ok": True, "scope": scope})
+
+
+@app.route("/api/clear/all", methods=["POST"])
+@login_required
+def api_clear_all():
+    """ล้างทุกอย่าง (ประวัติ+คิว+ไฟล์อัปโหลด) — ต้องใส่รหัสยืนยัน"""
+    data = request.json or {}
+    err = _check_action_code(data)
+    if err:
+        return err
+    db.clear_all_data()
+    engine.save_queue([])
+    removed = 0
+    for f in config.UPLOAD_DIR.glob("*.xlsx"):
+        try:
+            f.unlink()
+            removed += 1
+        except OSError:
+            pass
+    return jsonify({"ok": True, "uploads_removed": removed})
+
+
+# ---------------- API: queue & upload ----------------
+@app.route("/api/queue")
+@login_required
+def api_queue():
+    jobs = engine.load_queue()
+    for j in jobs:
+        p = Path(j["path"])
+        total = _file_info(p, j.get("id_col", "B"))
+        searched = db.count_searched_ids(p.name)
+        j["total_rows"] = total or 0
+        j["searched"] = searched
+        j["done"] = (total is not None and total > 0 and searched >= total)
+    return jsonify(jobs)
+
+
+@app.route("/api/upload", methods=["POST"])
+@login_required
+def api_upload():
+    if "file" not in request.files:
+        return jsonify({"error": "ไม่มีไฟล์"}), 400
+    f = request.files["file"]
+    if not f.filename:
+        return jsonify({"error": "ไม่มีไฟล์"}), 400
+    if not f.filename.lower().endswith(".xlsx"):
+        return jsonify({"error": "ต้องเป็นไฟล์ .xlsx"}), 400
+    safe = secure_filename(f.filename) or "upload.xlsx"
+    if not safe.lower().endswith(".xlsx"):
+        safe += ".xlsx"
+    dest = UPLOAD_DIR / f.filename.replace("/", "_").replace("\\", "_")
+    try:
+        f.save(dest)
+    except Exception:
+        dest = UPLOAD_DIR / safe
+        f.save(dest)
+
+    # ── นำเข้าไฟล์แบบอัจฉริยะ: จำรูปแบบไฟล์ที่เคยเจอ + ตรวจจับคอลัมน์เลขบัตร 13 หลักอัตโนมัติ ──
+    # ลำดับความสำคัญของคอลัมน์:  ระบุเอง(manual) > รูปแบบที่จำไว้(learned) > ตรวจจับ(detected)
+    manual_id = (request.form.get("id_col") or "").strip().upper()
+    manual_out = (request.form.get("out_col") or "").strip().upper()
+    sr_form = request.form.get("start_row")
+    er = request.form.get("end_row")
+
+    # ลายเซ็นรูปแบบไฟล์จากหัวตาราง + สิ่งที่เคยเรียนรู้ไว้
+    signature, headers = None, {}
+    try:
+        signature, headers = engine.read_header_signature(dest)
+    except Exception:
+        signature, headers = None, {}
+    learned = db.get_file_format(signature) if signature else None
+
+    detected = None
+    source = "manual"          # manual | learned | detected
+    id_col = manual_id
+    out_col = manual_out
+    start_row = None
+    if sr_form:
+        try:
+            start_row = int(sr_form)
+        except ValueError:
+            start_row = None
+
+    # เติมจากรูปแบบที่จำไว้ก่อน (ถ้าผู้ใช้ไม่ได้ระบุเอง)
+    if learned and (not id_col or not out_col or start_row is None):
+        if not manual_id:
+            source = "learned"
+        id_col = id_col or (learned.get("id_col") or "")
+        out_col = out_col or (learned.get("out_col") or "")
+        if start_row is None and learned.get("start_row"):
+            start_row = learned["start_row"]
+
+    # ยังไม่มีคอลัมน์เลขบัตร → ตรวจจับอัตโนมัติ (หาเลข 13 หลัก)
+    if not id_col:
+        try:
+            detected = engine.detect_columns(dest)
+        except Exception:
+            detected = None
+        if detected:
+            source = "detected"
+            id_col = detected["id_col"]
+            out_col = out_col or detected["out_col"]
+            if start_row is None:
+                start_row = detected.get("start_row")
+
+    if not id_col:
+        # ตรวจไม่พบและไม่เคยจำ — ลบไฟล์ที่เพิ่งอัปโหลด แล้วแจ้งผู้ใช้
+        try:
+            dest.unlink()
+        except OSError:
+            pass
+        return jsonify({"error": (
+            "ตรวจไม่พบคอลัมน์เลขบัตรประชาชน 13 หลักในไฟล์นี้ — "
+            "โปรดตรวจสอบว่ามีคอลัมน์เลขบัตร 13 หลัก หรือระบุคอลัมน์เองในตัวเลือกขั้นสูง")}), 400
+
+    out_col = out_col or "F"
+    if start_row is None:
+        start_row = 2
+
+    job = {
+        "path": str(dest).replace("\\", "/"),
+        "id_col": id_col,
+        "out_col": out_col,
+        "no_year": request.form.get("no_year") == "true",
+        "start_row": start_row,
+    }
+    if er:
+        try:
+            job["end_row"] = int(er)
+        except ValueError:
+            pass
+
+    # เรียนรู้/จดจำรูปแบบไฟล์นี้ไว้ (ทั้งจากการตรวจจับอัตโนมัติและการที่ผู้ใช้ระบุเอง)
+    if signature:
+        try:
+            headers_txt = json.dumps(headers, ensure_ascii=False)
+        except Exception:
+            headers_txt = ""
+        db.save_file_format(signature, id_col, out_col, start_row, headers_txt)
+
+    jobs = engine.load_queue()
+    norm = str(dest.resolve()).replace("\\", "/")
+    jobs = [j for j in jobs
+            if str(Path(j["path"]).resolve()).replace("\\", "/") != norm]
+    jobs.append(job)
+    engine.save_queue(jobs)
+    info = _file_info(dest, job["id_col"])
+    return jsonify({"ok": True, "job": job, "rows": info,
+                    "detected": detected, "source": source,
+                    "remembered": bool(learned)})
+
+
+def _file_info(path, id_col):
+    try:
+        import openpyxl
+        wb = openpyxl.load_workbook(path, read_only=True)
+        ws = wb.active
+        col = engine.col_letter_to_num(id_col)
+        n = 0
+        for r in range(2, ws.max_row + 1):
+            v = ws.cell(r, col).value
+            if v is None or str(v).strip() == "":
+                break
+            n += 1
+        wb.close()
+        return n
+    except Exception:
+        return None
+
+
+@app.route("/api/queue/remove", methods=["POST"])
+@login_required
+def api_queue_remove():
+    idx = request.json.get("index")
+    jobs = engine.load_queue()
+    if isinstance(idx, int) and 1 <= idx <= len(jobs):
+        jobs.pop(idx - 1)
+        engine.save_queue(jobs)
+    return jsonify({"ok": True, "queue": jobs})
+
+
+@app.route("/api/queue/clear", methods=["POST"])
+@login_required
+def api_queue_clear():
+    engine.save_queue([])
+    return jsonify({"ok": True})
+
+
+# ---------------- API: run control ----------------
+@app.route("/api/run/start", methods=["POST"])
+@login_required
+def api_run_start():
+    data = request.json or {}
+    select = data.get("select")
+    account = (data.get("account") or auth.load_config().get("account") or "").strip()
+    jobs = engine.load_queue()
+    if not jobs:
+        return jsonify({"error": "คิวว่าง"}), 400
+    if select:
+        jobs = [jobs[i - 1] for i in select if 1 <= i <= len(jobs)]
+    if not jobs:
+        return jsonify({"error": "ไม่ได้เลือกไฟล์"}), 400
+    manager.current_user_id = session.get("user_id", 0)
+    speed = auth.load_config().get("search_speed", engine.DEFAULT_SPEED)
+    step_mode = bool(data.get("step_mode"))
+    ok, msg = manager.start(jobs, account, speed=speed, step_mode=step_mode)
+    return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+
+
+@app.route("/api/run/confirm-login", methods=["POST"])
+@login_required
+def api_confirm_login():
+    manager.confirm_login()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/run/step", methods=["POST"])
+@login_required
+def api_run_step():
+    """โหมดทีละขั้น: สั่งทำขั้นต่อไป"""
+    manager.next_step()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/run/auto", methods=["POST"])
+@login_required
+def api_run_auto():
+    """สลับจากโหมดทีละขั้นเป็นอัตโนมัติ (เดินต่อเองจนจบ)"""
+    manager.set_auto()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/run/close-browser", methods=["POST"])
+@login_required
+def api_run_close_browser():
+    """ปิดเบราว์เซอร์ที่เปิดค้างอยู่หลังทำงานเสร็จ"""
+    manager.close_browser()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/run/stop", methods=["POST"])
+@login_required
+def api_run_stop():
+    manager.stop()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/run/reset", methods=["POST"])
+@login_required
+def api_run_reset():
+    """เริ่มรอบใหม่ — ล้างคิว + ลบไฟล์อัปโหลดที่ค้างอยู่ + รีเซ็ตสถานะให้พร้อมรับไฟล์ใหม่
+
+    ประวัติการค้นทั้งหมด (ในฐานข้อมูล) ยังถูกเก็บไว้เหมือนเดิม ไม่ถูกลบ
+    ปลอดภัยต่อการกดซ้ำหลายครั้ง (serialize ด้วย _reset_lock + ไม่โยน 500)
+    """
+    with _reset_lock:
+        if manager.is_busy():
+            return jsonify({"error": "มีงานกำลังทำงานอยู่ — โปรดหยุดก่อนเริ่มรอบใหม่"}), 409
+        removed = 0
+        try:
+            jobs = engine.load_queue()
+            up_dir = str(config.UPLOAD_DIR.resolve())
+            for j in jobs:
+                try:
+                    p = Path(j["path"]).resolve()
+                    # ลบเฉพาะไฟล์สำเนาในโฟลเดอร์ uploads เท่านั้น (ไม่แตะไฟล์ต้นฉบับของผู้ใช้)
+                    if str(p).startswith(up_dir) and p.exists():
+                        p.unlink()
+                        removed += 1
+                except OSError:
+                    pass
+            engine.save_queue([])
+        except Exception:
+            # กันไม่ให้เกิด 500 หากคิว/ไฟล์ถูกแตะพร้อมกัน — คิวถูกล้างด้วย reset_round อยู่ดี
+            pass
+        ok, msg = manager.reset_round()
+        if not ok:
+            return jsonify({"error": msg}), 409
+    return jsonify({"ok": True, "uploads_removed": removed})
+
+
+@app.route("/api/status")
+@login_required
+def api_status():
+    return jsonify(manager.status())
+
+
+# ---------------- API: analytics ----------------
+@app.route("/api/summary")
+@login_required
+def api_summary():
+    months = db.available_months()
+    ym = request.args.get("ym") or (months[0] if months else "")
+    return jsonify({
+        "ym": ym,
+        "months": months,
+        "totals": db.month_totals(ym) if ym else {},
+        "by_account": db.month_by_account(ym) if ym else [],
+        "daily": db.daily_series(ym) if ym else [],
+        "overall": db.overall_stats(),
+        "can_adjust": session.get("role") == "super_admin",
+        "adjust": db.get_summary_adjust(ym) if ym else None,
+    })
+
+
+@app.route("/api/admin/summary/adjust", methods=["POST"])
+@admin_required
+def api_summary_adjust():
+    """แก้ไขจำนวนสรุปบนแดชบอร์ด (ค้นทั้งหมด/พบ/ไม่พบ/ผิดพลาด/จำนวนคดี) รายเดือน
+    เฉพาะ Super Admin + ต้องใส่รหัสยืนยัน (รหัสเดียวกับล้างข้อมูลทั้งหมด)
+    """
+    data = request.json or {}
+    err = _check_action_code(data)
+    if err:
+        return err
+    ym = (data.get("ym") or "").strip()
+    if not ym:
+        return jsonify({"error": "ไม่ระบุเดือน"}), 400
+
+    def _num(v):
+        if v is None or v == "":
+            return None
+        try:
+            n = int(v)
+            return n if n >= 0 else None
+        except (ValueError, TypeError):
+            return None
+
+    fields = {k: _num(data.get(k)) for k in ("total", "found", "notfound", "error", "cases")}
+    note = (data.get("note") or "").strip()
+    db.set_summary_adjust(ym, note=note, **fields)
+    return jsonify({"ok": True, "totals": db.month_totals(ym)})
+
+
+@app.route("/api/recent")
+@login_required
+def api_recent():
+    return jsonify({
+        "searches": db.recent_searches(60),
+        "runs": db.recent_runs(15),
+    })
+
+
+# ---------------- API: settings ----------------
+@app.route("/api/settings", methods=["GET", "POST"])
+@login_required
+def api_settings():
+    cfg = auth.load_config()
+    if request.method == "POST":
+        data = request.json or {}
+        if "display_name" in data:
+            new_dn = str(data["display_name"]).strip()
+            cfg["display_name"] = new_dn
+            uid = session.get("user_id")
+            if uid:
+                db.update_user(uid, display_name=new_dn)
+                session["display_name"] = new_dn
+        if "account" in data:
+            cfg["account"] = str(data["account"]).strip()
+        if "bind_host" in data and data["bind_host"] in ("127.0.0.1", "0.0.0.0"):
+            cfg["bind_host"] = data["bind_host"]
+        if "port" in data:
+            try:
+                cfg["port"] = int(data["port"])
+            except (ValueError, TypeError):
+                pass
+        if "search_speed" in data:
+            cfg["search_speed"] = engine.clamp_speed(data["search_speed"])
+        # URL สำหรับตรวจสอบอัปเดต (เฉพาะ Super Admin ตั้งได้)
+        if "update_url" in data and session.get("role") == "super_admin":
+            cfg["update_url"] = str(data["update_url"]).strip()
+        auth.save_config(cfg)
+    user = current_user()
+    return jsonify({
+        "display_name": user["display_name"] if user else cfg.get("display_name", ""),
+        "account": cfg.get("account", ""),
+        "bind_host": cfg.get("bind_host", "127.0.0.1"),
+        "port": cfg.get("port", 8770),
+        "search_speed": engine.clamp_speed(cfg.get("search_speed", engine.DEFAULT_SPEED)),
+        "update_url": cfg.get("update_url", ""),
+        "version": config.APP_VERSION,
+    })
+
+
+@app.route("/api/password", methods=["POST"])
+@login_required
+def api_password():
+    data = request.json or {}
+    uid = session.get("user_id")
+    user = db.get_user(uid)
+    if not user:
+        return jsonify({"error": "ผู้ใช้ไม่พบ"}), 400
+    check = db.verify_user(user["username"], data.get("current", ""))
+    if not check:
+        return jsonify({"error": "รหัสผ่านเดิมไม่ถูกต้อง"}), 400
+    new = data.get("new", "")
+    if len(new) < 6:
+        return jsonify({"error": "รหัสใหม่อย่างน้อย 6 ตัว"}), 400
+    db.change_user_password(uid, new)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/download")
+@login_required
+def api_download():
+    path = request.args.get("path", "")
+    jobs = engine.load_queue()
+    allowed = {str(Path(j["path"]).resolve()) for j in jobs}
+    target = str(Path(path).resolve())
+    if target not in allowed or not Path(target).exists():
+        return jsonify({"error": "ไม่อนุญาต"}), 403
+    p = Path(target)
+    count = db.count_searched_ids(p.name)
+    if count > 0:
+        dl_name = f"{p.stem}({count}ชื่อ){p.suffix}"
+    else:
+        dl_name = p.name
+    return send_file(target, as_attachment=True, download_name=dl_name)
+
+
+# ---------------- API: version / update check ----------------
+def _version_tuple(v):
+    nums = [int(x) for x in re.findall(r"\d+", v or "")]
+    return tuple(nums) if nums else (0,)
+
+
+def _version_gt(a, b):
+    """คืน True ถ้าเวอร์ชัน a ใหม่กว่า b (เทียบตัวเลขทีละส่วน)"""
+    ta, tb = list(_version_tuple(a)), list(_version_tuple(b))
+    n = max(len(ta), len(tb))
+    ta += [0] * (n - len(ta))
+    tb += [0] * (n - len(tb))
+    return ta > tb
+
+
+@app.route("/api/version")
+@login_required
+def api_version():
+    """คืนเวอร์ชันปัจจุบัน + ตรวจสอบเวอร์ชันล่าสุดจาก manifest URL (ถ้าตั้งไว้)"""
+    cfg = auth.load_config()
+    url = (cfg.get("update_url") or "").strip()
+    out = {
+        "version": config.APP_VERSION,
+        "latest": None,
+        "update_available": False,
+        "notes": "",
+        "download_url": "",
+        "checked": False,
+        "error": "",
+    }
+    if url:
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "CRIMES-AUTO-Updater"})
+            with urllib.request.urlopen(req, timeout=5) as r:
+                data = json.loads(r.read().decode("utf-8"))
+            latest = str(data.get("version", "")).strip()
+            out["latest"] = latest
+            out["notes"] = str(data.get("notes", ""))[:500]
+            out["download_url"] = str(data.get("url", ""))[:500]
+            out["checked"] = True
+            out["update_available"] = bool(latest) and _version_gt(latest, config.APP_VERSION)
+        except Exception as e:
+            out["error"] = str(e)[:150]
+    return jsonify(out)
+
+
+# ---------------- API: user/session info ----------------
+@app.route("/api/me")
+@login_required
+def api_me():
+    user = current_user()
+    if not user:
+        return jsonify({"error": "unauthorized"}), 401
+    return jsonify({
+        "id": user["id"],
+        "username": user["username"],
+        "display_name": user["display_name"],
+        "role": user["role"],
+        "version": config.APP_VERSION,
+    })
+
+
+# ---------------- API: my billing (สมาชิกเห็นเฉพาะของตัวเอง + ทีมตัวเอง) ----------------
+@app.route("/api/my/billing")
+@login_required
+def api_my_billing():
+    uid = session.get("user_id")
+    ym = request.args.get("ym", "")
+    months = db.available_months()
+    if not ym and months:
+        ym = months[0]
+    mine = db.billing_user_monthly(ym, uid) if ym else {"daily": [], "total_count": 0, "total_amount": 0, "rate": db.get_billing_rate()}
+    teams = []
+    for tid in db.teams_for_user(uid):
+        if not ym:
+            continue
+        tb = db.team_billing(tid, ym)
+        team = db.get_team(tid)
+        # เผยเฉพาะข้อมูลรวมของทีม + ส่วนของผู้ใช้คนนี้ (ไม่เปิดยอดรายคนของเพื่อนร่วมทีม)
+        me_row = next((m for m in tb["members"] if m["user_id"] == uid), None)
+        teams.append({
+            "id": tid,
+            "name": team["name"] if team else "",
+            "member_count": tb["member_count"],
+            "total_count": tb["total_count"],
+            "total_amount": tb["total_amount"],
+            "per_person": tb["per_person"],
+            "my_count": me_row["count"] if me_row else 0,
+            "my_amount": me_row["amount"] if me_row else 0,
+            "my_rate": me_row["rate"] if me_row else tb.get("team_rate") or tb["rate"],
+        })
+    return jsonify({"ym": ym, "months": months, "mine": mine, "teams": teams})
+
+
+# ---------------- API: admin — member management ----------------
+@app.route("/api/admin/members")
+@admin_required
+def api_admin_members():
+    return jsonify(db.list_users())
+
+
+@app.route("/api/admin/members", methods=["POST"])
+@admin_required
+def api_admin_member_create():
+    data = request.json or {}
+    username = (data.get("username") or "").strip()
+    password = data.get("password", "")
+    display_name = (data.get("display_name") or "").strip()
+    role = data.get("role", "member")
+    if not username or len(username) < 3:
+        return jsonify({"error": "ชื่อผู้ใช้อย่างน้อย 3 ตัวอักษร"}), 400
+    if len(password) < 6:
+        return jsonify({"error": "รหัสผ่านอย่างน้อย 6 ตัว"}), 400
+    if role not in ("super_admin", "member"):
+        role = "member"
+    try:
+        uid = db.create_user(username, password, display_name=display_name, role=role)
+        return jsonify({"ok": True, "id": uid})
+    except Exception as e:
+        if "UNIQUE" in str(e):
+            return jsonify({"error": "ชื่อผู้ใช้นี้มีอยู่แล้ว"}), 400
+        return jsonify({"error": str(e)}), 400
+
+
+@app.route("/api/admin/members/<int:uid>", methods=["PUT"])
+@admin_required
+def api_admin_member_update(uid):
+    data = request.json or {}
+    target = db.get_user(uid)
+    if not target:
+        return jsonify({"error": "ไม่พบสมาชิก"}), 404
+    # กัน Super Admin คนสุดท้ายถูกลดสิทธิ์/ปิดใช้งาน
+    demote = ("role" in data and data["role"] == "member" and target["role"] == "super_admin")
+    deactivate = ("active" in data and not data["active"] and target["active"])
+    if (demote or deactivate) and db.count_super_admins(exclude_id=uid) == 0:
+        return jsonify({"error": "ต้องมี Super Admin ที่ใช้งานได้อย่างน้อย 1 คน"}), 400
+    fields = {}
+    if "display_name" in data:
+        fields["display_name"] = str(data["display_name"]).strip()
+    if "role" in data and data["role"] in ("super_admin", "member"):
+        fields["role"] = data["role"]
+    if "active" in data:
+        fields["active"] = 1 if data["active"] else 0
+    if "rate_per_name" in data:
+        v = data["rate_per_name"]
+        fields["rate_per_name"] = float(v) if v is not None and v != "" else None
+    if fields:
+        db.update_user(uid, **fields)
+    if "password" in data and data["password"]:
+        pw = data["password"]
+        if len(pw) < 6:
+            return jsonify({"error": "รหัสผ่านอย่างน้อย 6 ตัว"}), 400
+        db.change_user_password(uid, pw)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/admin/members/<int:uid>", methods=["DELETE"])
+@admin_required
+def api_admin_member_delete(uid):
+    if uid == session.get("user_id"):
+        return jsonify({"error": "ไม่สามารถลบบัญชีตัวเองได้"}), 400
+    target = db.get_user(uid)
+    if not target:
+        return jsonify({"error": "ไม่พบสมาชิก"}), 404
+    if target["role"] == "super_admin" and db.count_super_admins(exclude_id=uid) == 0:
+        return jsonify({"error": "ลบไม่ได้ — ต้องมี Super Admin อย่างน้อย 1 คน"}), 400
+    db.delete_user(uid)
+    return jsonify({"ok": True})
+
+
+# ---------------- API: admin — billing ----------------
+@app.route("/api/admin/billing/config", methods=["GET", "POST"])
+@admin_required
+def api_billing_config():
+    if request.method == "POST":
+        data = request.json or {}
+        rate = data.get("rate_per_name")
+        if rate is not None:
+            try:
+                rate = float(rate)
+                if rate >= 0:
+                    db.set_billing_rate(rate)
+            except (ValueError, TypeError):
+                pass
+    return jsonify({"rate_per_name": db.get_billing_rate()})
+
+
+@app.route("/api/admin/billing/summary")
+@admin_required
+def api_billing_summary():
+    ym = request.args.get("ym", "")
+    months = db.available_months()
+    if not ym and months:
+        ym = months[0]
+    summary = db.billing_monthly_summary(ym) if ym else []
+    total_amount = sum(s["amount"] for s in summary)
+    total_count = sum(s["count"] for s in summary)
+    return jsonify({
+        "ym": ym,
+        "months": months,
+        "members": summary,
+        "total_count": total_count,
+        "total_amount": round(total_amount, 2),
+        "rate": db.get_billing_rate(),
+    })
+
+
+@app.route("/api/admin/billing/adjust/<int:uid>", methods=["POST"])
+@login_required
+def api_billing_adjust(uid):
+    """แก้ไขจำนวนค้น/ยอดเงิน รายคนต่อเดือน — ใครมีรหัสยืนยันก็แก้ได้ (ว่าง=กลับไปใช้ค่าจริง)"""
+    data = request.json or {}
+    err = _check_action_code(data)
+    if err:
+        return err
+    ym = (data.get("ym") or "").strip()
+    if not ym:
+        return jsonify({"error": "ไม่ระบุเดือน"}), 400
+
+    def _num(v, cast):
+        if v is None or v == "":
+            return None
+        try:
+            return cast(v)
+        except (ValueError, TypeError):
+            return None
+
+    adj_count = _num(data.get("adj_count"), int)
+    adj_amount = _num(data.get("adj_amount"), float)
+    note = (data.get("note") or "").strip()
+    if adj_count is not None and adj_count < 0:
+        return jsonify({"error": "จำนวนค้นต้องไม่ติดลบ"}), 400
+    if adj_amount is not None and adj_amount < 0:
+        return jsonify({"error": "ยอดเงินต้องไม่ติดลบ"}), 400
+    db.set_adjust(uid, ym, adj_count=adj_count, adj_amount=adj_amount, note=note)
+    return jsonify({"ok": True, "billing": db.billing_user_monthly(ym, uid)})
+
+
+@app.route("/api/admin/billing/detail/<int:uid>")
+@admin_required
+def api_billing_detail(uid):
+    ym = request.args.get("ym", "")
+    months = db.available_months()
+    if not ym and months:
+        ym = months[0]
+    data = db.billing_user_monthly(ym, uid) if ym else {"daily": [], "total_count": 0, "total_amount": 0, "rate": db.get_billing_rate()}
+    user = db.get_user(uid)
+    data["username"] = user["username"] if user else ""
+    data["display_name"] = user["display_name"] if user else ""
+    data["ym"] = ym
+    data["adjust"] = db.get_adjust(uid, ym) if ym else None
+    return jsonify(data)
+
+
+# ---------------- API: admin — teams ----------------
+@app.route("/api/admin/teams")
+@admin_required
+def api_admin_teams():
+    return jsonify(db.list_teams())
+
+
+@app.route("/api/admin/teams", methods=["POST"])
+@admin_required
+def api_admin_team_create():
+    data = request.json or {}
+    name = (data.get("name") or "").strip()
+    if not name:
+        return jsonify({"error": "กรุณาตั้งชื่อทีม"}), 400
+    rate = data.get("rate_per_name")
+    rate = float(rate) if rate is not None and rate != "" else None
+    member_ids = data.get("member_ids", [])
+    tid = db.create_team(name, rate_per_name=rate)
+    if member_ids:
+        db.set_team_members(tid, member_ids)
+    return jsonify({"ok": True, "id": tid})
+
+
+@app.route("/api/admin/teams/<int:tid>", methods=["PUT"])
+@admin_required
+def api_admin_team_update(tid):
+    data = request.json or {}
+    name = data.get("name")
+    if name is not None:
+        name = name.strip()
+    rate = "__skip__"
+    if "rate_per_name" in data:
+        v = data["rate_per_name"]
+        rate = float(v) if v is not None and v != "" else None
+    db.update_team(tid, name=name, rate_per_name=rate)
+    if "member_ids" in data:
+        db.set_team_members(tid, data["member_ids"])
+    return jsonify({"ok": True})
+
+
+@app.route("/api/admin/teams/<int:tid>", methods=["DELETE"])
+@admin_required
+def api_admin_team_delete(tid):
+    db.delete_team(tid)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/admin/teams/<int:tid>/billing")
+@admin_required
+def api_admin_team_billing(tid):
+    ym = request.args.get("ym", "")
+    months = db.available_months()
+    if not ym and months:
+        ym = months[0]
+    data = db.team_billing(tid, ym) if ym else {"members": [], "total_count": 0, "total_amount": 0, "per_person": 0, "rate": db.get_billing_rate()}
+    data["ym"] = ym
+    return jsonify(data)
+
+
+def run_server(open_browser=True):
+    cfg = auth.load_config()
+    host = cfg.get("bind_host", "127.0.0.1")
+    port = int(cfg.get("port", 8770))
+    url = f"http://127.0.0.1:{port}"
+    print(f"\n  CRIMES Web เปิดที่:  {url}")
+    if host == "0.0.0.0":
+        print("  [!] เปิดให้เครื่องอื่นในวง LAN เข้าถึงได้ — ระวังความปลอดภัย")
+    print("  ปิดหน้าต่างนี้เพื่อหยุดเซิร์ฟเวอร์\n")
+    if open_browser:
+        import threading
+        import webbrowser
+        threading.Timer(1.2, lambda: webbrowser.open(url)).start()
+    try:
+        from waitress import serve
+        serve(app, host=host, port=port, threads=8)
+    except ImportError:
+        app.run(host=host, port=port, debug=False)
+
+
+if __name__ == "__main__":
+    run_server()

@@ -1,0 +1,63 @@
+﻿<#
+  Install.ps1 — ตัวติดตั้ง CRIMES AUTO (ออฟไลน์ 100%)
+  ไฟล์นี้ถูกเซ็นด้วยใบรับรอง self-signed โดย build.ps1
+  เรียกใช้ผ่าน ติดตั้ง.bat (ดับเบิลคลิก)
+#>
+$ErrorActionPreference = "Stop"
+$Src = $PSScriptRoot
+
+Write-Host ""
+Write-Host "============================================"
+Write-Host "   ติดตั้ง CRIMES AUTO  (ระบบค้นประวัติอัตโนมัติ)"
+Write-Host "============================================"
+Write-Host ""
+
+# ---- ตรวจรหัสติดตั้ง (พิมพ์แล้วไม่แสดงบนหน้าจอ) ----
+$sec = Read-Host ">> รหัสติดตั้ง" -AsSecureString
+$code = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
+          [Runtime.InteropServices.Marshal]::SecureStringToBSTR($sec))
+if ($code -cne 'SuperGame') {
+    Write-Host ""
+    Write-Host "[X] รหัสไม่ถูกต้อง ยกเลิกการติดตั้ง" -ForegroundColor Red
+    Read-Host "กด Enter เพื่อปิด"
+    exit 1
+}
+
+$Install = Join-Path $env:LOCALAPPDATA "CRIMES-AUTO"
+Write-Host ""
+Write-Host "กำลังติดตั้งไปที่: $Install"
+if (Test-Path $Install) { Remove-Item $Install -Recurse -Force }
+New-Item -ItemType Directory -Force -Path $Install | Out-Null
+
+# ---- ก๊อปไฟล์โปรแกรม + runtime + เบราว์เซอร์ที่แถมมา (ออฟไลน์) ----
+foreach ($d in 'app','runtime','browsers') {
+    $from = Join-Path $Src $d
+    if (Test-Path $from) {
+        Write-Host "  - ก๊อป $d ..."
+        robocopy $from (Join-Path $Install $d) /E /NFL /NDL /NJH /NJS /NP > $null
+    }
+}
+Copy-Item (Join-Path $Src "icon.ico") (Join-Path $Install "icon.ico") -Force -ErrorAction SilentlyContinue
+
+# ---- ถ้าไม่มีเบราว์เซอร์แถมมา ค่อยลองดาวน์โหลด (ต้องต่อเน็ต) ----
+if (-not (Test-Path (Join-Path $Install "browsers"))) {
+    Write-Host "  - ไม่พบ browsers ในชุดติดตั้ง — ลองดาวน์โหลด Chromium (ต้องต่อเน็ต)..."
+    & (Join-Path $Install "runtime\python.exe") -m playwright install chromium
+}
+
+# ---- สร้างไอคอนบนเดสก์ท็อป ----
+Write-Host "  - สร้างไอคอนบนเดสก์ท็อป..."
+$ws  = New-Object -ComObject WScript.Shell
+$lnk = $ws.CreateShortcut((Join-Path ([Environment]::GetFolderPath('Desktop')) "CRIMES AUTO.lnk"))
+$lnk.TargetPath       = Join-Path $Install "runtime\pythonw.exe"
+$lnk.Arguments        = '"' + (Join-Path $Install "app\desktop.py") + '"'
+$lnk.WorkingDirectory = Join-Path $Install "app"
+$lnk.IconLocation     = Join-Path $Install "icon.ico"
+$lnk.Save()
+
+Write-Host ""
+Write-Host "============================================" -ForegroundColor Green
+Write-Host "   [OK] ติดตั้งสำเร็จ!" -ForegroundColor Green
+Write-Host '   ดับเบิลคลิกไอคอน "CRIMES AUTO" บนเดสก์ท็อปเพื่อเปิดโปรแกรม' -ForegroundColor Green
+Write-Host "============================================" -ForegroundColor Green
+Read-Host "กด Enter เพื่อปิด"
