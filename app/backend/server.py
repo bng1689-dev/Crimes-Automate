@@ -33,6 +33,18 @@ _reset_lock = threading.Lock()
 # ล็อกกันการอัปเดตออนไลน์ทำงานซ้อนกัน (กันไฟล์เสียหายจากการก๊อปทับพร้อมกัน)
 _update_lock = threading.Lock()
 
+# ตัวเรียกรีสตาร์ทแอป — desktop.py จะตั้งค่าให้เมื่อรันเป็นโปรแกรมเดสก์ท็อป
+# (รันแบบเซิร์ฟเวอร์เปล่าจะเป็น None → ไม่รีสตาร์ทอัตโนมัติ ให้ผู้ใช้เปิดใหม่เอง)
+RESTART_HOOK = None
+
+
+def _trigger_restart():
+    try:
+        if callable(RESTART_HOOK):
+            RESTART_HOOK()
+    except Exception as e:
+        print("restart hook error:", e)
+
 # frontend แยกโฟลเดอร์ — ชี้ Flask ไปที่ ../frontend
 app = Flask(
     __name__,
@@ -784,7 +796,11 @@ def api_update_apply():
             return jsonify({"error": f"อัปเดตไม่สำเร็จ: {str(e)[:180]}"}), 500
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
-        return jsonify({"ok": True, "version": new_ver})
+        # รีสตาร์ทอัตโนมัติ (ถ้ารันเป็นแอปเดสก์ท็อป) — หน่วง 1.5 วิให้ response ส่งถึงเบราว์เซอร์ก่อน
+        restarting = callable(RESTART_HOOK)
+        if restarting:
+            threading.Timer(1.5, _trigger_restart).start()
+        return jsonify({"ok": True, "version": new_ver, "restarting": restarting})
     finally:
         _update_lock.release()
 

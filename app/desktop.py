@@ -3,7 +3,9 @@
 เปิดแอปในหน้าต่างเดสก์ท็อปของตัวเอง (ไม่ต้องเปิดเบราว์เซอร์)
 รัน Flask/Waitress ในเธรดเบื้องหลัง แล้วเปิดหน้าต่าง WebView ชี้มาที่เซิร์ฟเวอร์ในเครื่อง
 """
+import os
 import socket
+import subprocess
 import sys
 import threading
 import time
@@ -18,6 +20,39 @@ import webview  # noqa: E402
 
 HOST = "127.0.0.1"
 PORT = 8770
+
+
+def _relaunch_after_exit():
+    """สั่งให้เปิดโปรแกรมใหม่หลังโปรเซสนี้จบ (ใช้ตอนอัปเดตเสร็จ) — ผ่านตัวช่วย PowerShell แบบแยกอิสระ"""
+    pid = os.getpid()
+    exe = sys.executable                      # pythonw.exe ของ runtime
+    script = str(HERE / "desktop.py")         # ตัวแอป (เวอร์ชันใหม่หลังอัปเดต)
+    ps = (
+        f"try{{ Wait-Process -Id {pid} -Timeout 30 -ErrorAction SilentlyContinue }}catch{{}}; "
+        f"Start-Sleep -Milliseconds 600; "
+        f"Start-Process -FilePath '{exe}' -ArgumentList '\"{script}\"' -WorkingDirectory '{HERE}'"
+    )
+    # DETACHED_PROCESS | CREATE_NO_WINDOW = แยกอิสระ ไม่มีหน้าต่าง
+    flags = 0x00000008 | 0x08000000
+    subprocess.Popen(
+        ["powershell", "-NoProfile", "-WindowStyle", "Hidden", "-Command", ps],
+        creationflags=flags, close_fds=True,
+    )
+
+
+def _do_restart():
+    """รีสตาร์ทแอปอัตโนมัติ: เตรียมตัวเปิดใหม่ → ปิดหน้าต่าง/จบโปรเซส → ตัวช่วยเปิดแอปใหม่"""
+    try:
+        _relaunch_after_exit()
+    except Exception as e:  # pragma: no cover
+        print("relaunch error:", e)
+    try:
+        for w in list(webview.windows):
+            w.destroy()
+    except Exception:
+        pass
+    # เผื่อหน้าต่างปิดแล้วโปรเซสยังไม่จบ (เช่นโหมด fallback เบราว์เซอร์) → บังคับออกหลังหน่วงสั้นๆ
+    threading.Timer(2.0, lambda: os._exit(0)).start()
 
 
 def _serve():
@@ -50,6 +85,8 @@ def main():
     if not _port_open():
         threading.Thread(target=_serve, daemon=True).start()
         _wait_ready()
+    # ให้เซิร์ฟเวอร์รีสตาร์ทแอปเองได้หลังอัปเดตออนไลน์
+    server.RESTART_HOOK = _do_restart
     url = f"http://{HOST}:{PORT}"
     try:
         # เปิดให้ WebView2 ดาวน์โหลดไฟล์ได้ (ค่าเริ่มต้นเป็น False = กดปุ่ม Download แล้วเงียบ)

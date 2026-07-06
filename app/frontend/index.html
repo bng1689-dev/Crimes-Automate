@@ -1340,9 +1340,14 @@ async function doOnlineUpdate(){
     alert(m);
     return;
   }
-  if($("#updateMsg")) $("#updateMsg").textContent = `✓ อัปเดตเป็น v${r.version} แล้ว`;
-  alert(`✓ อัปเดตเป็นเวอร์ชัน ${r.version} สำเร็จ!\n\nกรุณาปิดโปรแกรมแล้วเปิดใหม่ เพื่อใช้เวอร์ชันใหม่`);
   const un = $("#updateNotify"); if(un) un.classList.add("hidden");
+  if(r.restarting){
+    if($("#updateMsg")) $("#updateMsg").textContent = `✓ อัปเดตเป็น v${r.version} — กำลังรีสตาร์ทโปรแกรม...`;
+    alert(`✓ อัปเดตเป็นเวอร์ชัน ${r.version} สำเร็จ!\n\nโปรแกรมกำลังรีสตาร์ทเองอัตโนมัติ — รอสักครู่หน้าต่างจะเปิดใหม่`);
+  } else {
+    if($("#updateMsg")) $("#updateMsg").textContent = `✓ อัปเดตเป็น v${r.version} แล้ว`;
+    alert(`✓ อัปเดตเป็นเวอร์ชัน ${r.version} สำเร็จ!\n\nกรุณาปิดโปรแกรมแล้วเปิดใหม่ เพื่อใช้เวอร์ชันใหม่`);
+  }
 }
 if($("#btnDoUpdate")) $("#btnDoUpdate").onclick = doOnlineUpdate;
 $("#btnChangePw").onclick = async()=>{

@@ -1,5 +1,5 @@
 {
   "version": "1.0.0",
-  "url": "https://example.com/CRIMES_AUTO_update_v1.0.0.zip",
-  "notes": "เวอร์ชันแรก — ถ้าจะออกเวอร์ชันใหม่ ให้แก้ version/url/notes ในไฟล์นี้แล้วอัปทับที่เดิม"
+  "url": "https://raw.githubusercontent.com/bng1689-dev/crimes-updates/main/CRIMES_AUTO_update_v1.0.0.zip",
+  "notes": "เวอร์ชันแรก (ไฟล์ตัวอย่าง — ไฟล์จริงอยู่ที่ public repo crimes-updates)"
 }
