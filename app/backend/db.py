@@ -19,6 +19,32 @@ def mask_id(nid):
         return digits
     return digits[:show] + "X" * (len(digits) - show)
 
+
+_ID_SALT_CACHE = ""
+
+
+def _id_salt():
+    """secret ประจำเครื่อง (จาก config.json ซึ่งเป็นคนละไฟล์กับ data.db) ใช้ salt แฮชเลขบัตร
+    ป้องกันการถอดกลับด้วย brute-force กรณี data.db หลุดแต่ไม่ได้ config.json"""
+    global _ID_SALT_CACHE
+    if _ID_SALT_CACHE:
+        return _ID_SALT_CACHE
+    try:
+        import json
+        from config import CONFIG_PATH
+        cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
+        _ID_SALT_CACHE = str(cfg.get("secret_key", "") or "")
+    except Exception:
+        _ID_SALT_CACHE = ""
+    return _ID_SALT_CACHE
+
+
+def _hash_id(full_digits):
+    """แฮชเลขบัตร (salted) สำหรับนับจำนวนไม่ซ้ำ — ไม่เก็บเลขเต็ม และถอดกลับไม่ได้ง่าย"""
+    if not full_digits:
+        return ""
+    return hashlib.sha256((_id_salt() + "|" + full_digits).encode("utf-8")).hexdigest()
+
 from config import DB_PATH  # ฐานข้อมูล SQLite ที่จัดเก็บเอง (กำหนดที่ backend/config.py)
 
 _lock = threading.Lock()
@@ -148,9 +174,8 @@ def init_db():
         # แถวเก่าที่ยังไม่ปิดบัง (id_hash ว่าง) → คำนวณ hash จากเลขเต็มเดิม แล้วปิดบังเลขทันที
         for r in c.execute("SELECT id, national_id FROM searches WHERE id_hash IS NULL").fetchall():
             full = re.sub(r"\D", "", str(r["national_id"] or ""))
-            h = hashlib.sha256(full.encode()).hexdigest() if full else ""
             c.execute("UPDATE searches SET id_hash=?, national_id=? WHERE id=?",
-                      (h, mask_id(r["national_id"]), r["id"]))
+                      (_hash_id(full), mask_id(r["national_id"]), r["id"]))
 
 
 def _maybe_add_column(conn, table, col, typedef):
@@ -607,9 +632,9 @@ def list_file_formats():
 
 def log_search(account, file, row, national_id, outcome, case_count=0, detail="", user_id=0):
     now = datetime.now()
-    # ปิดข้อมูล: เก็บเลขบัตรแบบปิดบัง 70% + เก็บ hash ไว้นับจำนวน (ไม่เก็บเลขเต็มลงฐานข้อมูล)
+    # ปิดข้อมูล: เก็บเลขบัตรแบบปิดบัง 70% + เก็บ hash (salted) ไว้นับจำนวน (ไม่เก็บเลขเต็มลงฐานข้อมูล)
     full = re.sub(r"\D", "", str(national_id or ""))
-    id_hash = hashlib.sha256(full.encode()).hexdigest() if full else ""
+    id_hash = _hash_id(full)
     masked = mask_id(national_id)
     with _lock, get_conn() as c:
         c.execute(

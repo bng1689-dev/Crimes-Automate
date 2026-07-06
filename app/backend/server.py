@@ -30,6 +30,8 @@ UPLOAD_DIR = config.UPLOAD_DIR
 
 # ล็อกกันการ "เริ่มรอบใหม่" ทำงานซ้อนกัน (กดปุ่มซ้ำเร็ว ๆ)
 _reset_lock = threading.Lock()
+# ล็อกกันการอัปเดตออนไลน์ทำงานซ้อนกัน (กันไฟล์เสียหายจากการก๊อปทับพร้อมกัน)
+_update_lock = threading.Lock()
 
 # frontend แยกโฟลเดอร์ — ชี้ Flask ไปที่ ../frontend
 app = Flask(
@@ -749,36 +751,42 @@ def api_update_apply():
     """
     if manager.is_busy():
         return jsonify({"error": "มีงานค้นกำลังทำงานอยู่ — โปรดหยุดก่อนอัปเดต"}), 409
-    cfg = auth.load_config()
-    url = (cfg.get("update_url") or "").strip()
-    if not url:
-        return jsonify({"error": "ยังไม่ได้ตั้ง URL ตรวจสอบอัปเดต (ตั้งได้ที่หน้าตั้งค่า)"}), 400
-    # ดึง manifest ล่าสุด
+    # กันอัปเดตซ้อนกัน (กดปุ่มรัว/หลายแท็บ) — ไม่บล็อกรอ ถ้ามีตัวกำลังอัปเดตอยู่ให้แจ้งเลย
+    if not _update_lock.acquire(blocking=False):
+        return jsonify({"error": "กำลังอัปเดตอยู่แล้ว — โปรดรอสักครู่"}), 409
     try:
-        req = urllib.request.Request(url, headers={"User-Agent": "CRIMES-AUTO-Updater"})
-        with urllib.request.urlopen(req, timeout=10) as r:
-            manifest = json.loads(r.read().decode("utf-8"))
-    except Exception as e:
-        return jsonify({"error": f"ตรวจสอบอัปเดตออนไลน์ไม่ได้: {str(e)[:120]}"}), 502
-    latest = str(manifest.get("version", "")).strip()
-    dl = str(manifest.get("url", "")).strip()
-    if not latest or not _version_gt(latest, config.APP_VERSION):
-        return jsonify({"error": "ใช้เวอร์ชันล่าสุดอยู่แล้ว"}), 400
-    if not dl:
-        return jsonify({"error": "manifest ไม่มีลิงก์ดาวน์โหลด (ช่อง url)"}), 400
-    # ดาวน์โหลด + ติดตั้ง
-    tmpdir = Path(tempfile.mkdtemp(prefix="crimes_upd_"))
-    try:
-        zp = tmpdir / "update.zip"
-        req = urllib.request.Request(dl, headers={"User-Agent": "CRIMES-AUTO-Updater"})
-        with urllib.request.urlopen(req, timeout=90) as r, open(zp, "wb") as f:
-            shutil.copyfileobj(r, f)
-        new_ver = _apply_update_from_zip(zp, config.PROJECT_DIR)
-    except Exception as e:
-        return jsonify({"error": f"อัปเดตไม่สำเร็จ: {str(e)[:180]}"}), 500
+        cfg = auth.load_config()
+        url = (cfg.get("update_url") or "").strip()
+        if not url:
+            return jsonify({"error": "ยังไม่ได้ตั้ง URL ตรวจสอบอัปเดต (ตั้งได้ที่หน้าตั้งค่า)"}), 400
+        # ดึง manifest ล่าสุด
+        try:
+            req = urllib.request.Request(url, headers={"User-Agent": "CRIMES-AUTO-Updater"})
+            with urllib.request.urlopen(req, timeout=10) as r:
+                manifest = json.loads(r.read().decode("utf-8"))
+        except Exception as e:
+            return jsonify({"error": f"ตรวจสอบอัปเดตออนไลน์ไม่ได้: {str(e)[:120]}"}), 502
+        latest = str(manifest.get("version", "")).strip()
+        dl = str(manifest.get("url", "")).strip()
+        if not latest or not _version_gt(latest, config.APP_VERSION):
+            return jsonify({"error": "ใช้เวอร์ชันล่าสุดอยู่แล้ว"}), 400
+        if not dl:
+            return jsonify({"error": "manifest ไม่มีลิงก์ดาวน์โหลด (ช่อง url)"}), 400
+        # ดาวน์โหลด + ติดตั้ง
+        tmpdir = Path(tempfile.mkdtemp(prefix="crimes_upd_"))
+        try:
+            zp = tmpdir / "update.zip"
+            req = urllib.request.Request(dl, headers={"User-Agent": "CRIMES-AUTO-Updater"})
+            with urllib.request.urlopen(req, timeout=90) as r, open(zp, "wb") as f:
+                shutil.copyfileobj(r, f)
+            new_ver = _apply_update_from_zip(zp, config.PROJECT_DIR)
+        except Exception as e:
+            return jsonify({"error": f"อัปเดตไม่สำเร็จ: {str(e)[:180]}"}), 500
+        finally:
+            shutil.rmtree(tmpdir, ignore_errors=True)
+        return jsonify({"ok": True, "version": new_ver})
     finally:
-        shutil.rmtree(tmpdir, ignore_errors=True)
-    return jsonify({"ok": True, "version": new_ver})
+        _update_lock.release()
 
 
 # ---------------- API: user/session info ----------------

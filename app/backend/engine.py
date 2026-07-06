@@ -363,7 +363,7 @@ def search_one_id(page, national_id, pause=None, note=None):
     except Exception:
         id_selector = 'input[placeholder="เลขบัตรประชาชน"]'
 
-    if not P(f"กรอกเลขบัตร {national_id} ในช่อง ({id_selector})"):
+    if not P(f"กรอกเลขบัตร {_mask_id(national_id)} ในช่อง ({id_selector})"):
         return None
     human_type(page, id_selector, national_id)
     N(f"กรอกเลขบัตรลงช่อง {id_selector} แล้ว")
@@ -521,6 +521,15 @@ ID_HEADER_HINTS = (
 )
 def _digits_only(v):
     return re.sub(r"\D", "", str(v)) if v is not None else ""
+
+
+def _mask_id(nid):
+    """ปิดเลขบัตรสำหรับแสดงในบันทึก/สเต็ป (แสดง ~30% ปิด ~70%) — กันข้อมูลหลุดทางหน้าจอ"""
+    d = _digits_only(nid)
+    if not d:
+        return str(nid or "")
+    show = max(1, round(len(d) * 0.3))
+    return d[:show] + "X" * (len(d) - show) if show < len(d) else d
 
 
 # หัวคอลัมน์ที่แปลว่า 'ช่องเขียนผลคดี' แบบตรงตัว (เทียบเป๊ะ)

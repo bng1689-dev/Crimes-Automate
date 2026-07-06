@@ -467,20 +467,20 @@ class RunManager:
                     found_since_save += 1
                     db.log_search(self.account, xlsx.name, row, normalized,
                                   "found", len(kept), text, user_id=self.current_user_id)
-                    self._log(f"[{row}] {normalized} → พบ {len(kept)} คดี")
+                    self._log(f"[{row}] {db.mask_id(normalized)} → พบ {len(kept)} คดี")
                 else:
                     cell_f.value = " - "
                     self.notfound += 1
                     db.log_search(self.account, xlsx.name, row, normalized,
                                   "notfound", 0, "-", user_id=self.current_user_id)
-                    self._log(f"[{row}] {normalized} → ไม่พบคดี")
+                    self._log(f"[{row}] {db.mask_id(normalized)} → ไม่พบคดี")
                 self.processed += 1
             except Exception as e:
                 msg = f"ERROR: {str(e)[:100]}"
                 cell_f.value = msg
                 self.errors += 1
                 db.log_search(self.account, xlsx.name, row, normalized, "error", 0, msg, user_id=self.current_user_id)
-                self._log(f"[{row}] {normalized} → {msg[:60]}")
+                self._log(f"[{row}] {db.mask_id(normalized)} → {msg[:60]}")
 
             since_save += 1
             if since_save >= 3:
