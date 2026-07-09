@@ -55,6 +55,28 @@ def _do_restart():
     threading.Timer(2.0, lambda: os._exit(0)).start()
 
 
+def _find_icon():
+    """หาไฟล์ icon.ico: โฟลเดอร์ติดตั้ง (แม่ของ app/) ก่อน แล้วค่อยข้างๆ desktop.py"""
+    for p in (HERE.parent / "icon.ico", HERE / "icon.ico"):
+        if p.exists():
+            return str(p)
+    return None
+
+
+def _apply_window_icon(window):
+    """ตั้งไอคอนหน้าต่าง/taskbar (WinForms บน Windows) — พลาดก็ข้าม ไม่กระทบการทำงาน"""
+    try:
+        icon_path = _find_icon()
+        if not icon_path:
+            return
+        import clr  # pythonnet มากับ pywebview[winforms]
+        clr.AddReference("System.Drawing")
+        from System.Drawing import Icon
+        window.native.Icon = Icon(icon_path)
+    except Exception:
+        pass
+
+
 def _serve():
     try:
         from waitress import serve
@@ -91,10 +113,11 @@ def main():
     try:
         # เปิดให้ WebView2 ดาวน์โหลดไฟล์ได้ (ค่าเริ่มต้นเป็น False = กดปุ่ม Download แล้วเงียบ)
         webview.settings["ALLOW_DOWNLOADS"] = True
-        webview.create_window(
+        win = webview.create_window(
             "CRIMES AUTO", url,
             width=1280, height=820, min_size=(960, 640),
         )
+        win.events.shown += lambda: _apply_window_icon(win)
         webview.start()
     except Exception as e:
         # เครื่องปลายทางอาจไม่มี WebView2 runtime → เปิดด้วยเบราว์เซอร์เริ่มต้นแทน (ใช้งานได้ครบเหมือนกัน)
