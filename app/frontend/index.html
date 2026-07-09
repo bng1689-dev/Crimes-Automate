@@ -6,20 +6,21 @@
 <title>CRIMES AUTO</title>
 <style>
 :root{
-  --bg:#05070f; --bg2:#0a0f1e; --panel:#0d1424; --panel2:#121b30;
-  --line:#1d2b46; --txt:#e9f1ff; --mut:#8296bf; --mut2:#586a92;
-  --acc:#00e5ff; --acc2:#ff2e97; --acc3:#a855f7;
-  --grad:linear-gradient(135deg,#00e5ff,#a855f7 55%,#ff2e97);
-  --green:#22e39a; --red:#ff4d6d; --amber:#ffb020; --gray:#5a6b88;
-  --radius:12px; --shadow:0 10px 40px rgba(0,0,0,.5);
+  /* พาเลตตามคอนเซปต์โลโก้: 0D0D13 / 2B2F3A / FF2D95 / 8A2BE2 / 00E5FF / 00FFF0 */
+  --bg:#0d0d13; --bg2:#12131c; --panel:#16181f; --panel2:#22252f;
+  --line:#2b2f3a; --txt:#eaf2ff; --mut:#8a93a8; --mut2:#5a6070;
+  --acc:#00e5ff; --acc2:#ff2d95; --acc3:#8a2be2; --acc4:#00fff0;
+  --grad:linear-gradient(135deg,#00e5ff,#8a2be2 52%,#ff2d95);
+  --green:#22e3a0; --red:#ff4d6d; --amber:#ffb020; --gray:#5a6070;
+  --radius:12px; --shadow:0 10px 40px rgba(0,0,0,.55);
 }
 *{box-sizing:border-box;margin:0;padding:0}
 body{font-family:"Segoe UI","Sarabun",system-ui,sans-serif;color:var(--txt);font-size:14px;
   background:
     linear-gradient(rgba(0,229,255,.028) 1px,transparent 1px) 0 0/44px 44px,
     linear-gradient(90deg,rgba(0,229,255,.028) 1px,transparent 1px) 0 0/44px 44px,
-    radial-gradient(1200px 620px at 82% -12%,rgba(168,85,247,.12),transparent),
-    radial-gradient(1000px 560px at -5% 108%,rgba(255,46,151,.08),transparent),
+    radial-gradient(1200px 620px at 82% -12%,rgba(138,43,226,.14),transparent),
+    radial-gradient(1000px 560px at -5% 108%,rgba(255,45,149,.10),transparent),
     var(--bg);
   background-attachment:fixed}
 .hidden{display:none!important}
@@ -38,9 +39,9 @@ body{font-family:"Segoe UI","Sarabun",system-ui,sans-serif;color:var(--txt);font
 
 /* ---------- brand ---------- */
 .brand{display:flex;align-items:center;gap:12px}
-.brand-mark{width:44px;height:44px;border-radius:12px;background:#0c1626;border:1px solid var(--line);
-  display:grid;place-items:center;box-shadow:0 6px 18px rgba(34,211,238,.18)}
-.brand-mark svg{width:28px;height:28px;display:block}
+.brand-mark{width:44px;height:44px;border-radius:12px;background:#0b0c12;border:1px solid var(--line);
+  display:grid;place-items:center;box-shadow:0 6px 18px rgba(0,229,255,.18)}
+.brand-mark svg{width:30px;height:30px;display:block;filter:drop-shadow(0 0 3px rgba(0,229,255,.35))}
 .brand-title{font-weight:700;font-size:17px;letter-spacing:.3px}
 .brand-sub{color:var(--mut);font-size:12px}
 
@@ -250,7 +251,7 @@ td.num{text-align:right;font-variant-numeric:tabular-nums}
 .pw-eye:hover{color:var(--acc);background:rgba(0,229,255,.08)}
 /* neon brand + headings */
 .brand-title{background:var(--grad);-webkit-background-clip:text;background-clip:text;color:transparent;text-shadow:0 0 22px rgba(0,229,255,.25)}
-.brand-mark{box-shadow:0 0 20px rgba(0,229,255,.22),inset 0 0 14px rgba(168,85,247,.18)}
+.brand-mark{box-shadow:0 0 22px rgba(0,229,255,.25),inset 0 0 14px rgba(138,43,226,.20)}
 .brand-sub{color:var(--acc);opacity:.65;letter-spacing:.5px}
 .vh h1{background:linear-gradient(90deg,#e9f1ff,#8ad9ff);-webkit-background-clip:text;background-clip:text;color:transparent;letter-spacing:.4px}
 /* sidebar */
@@ -298,10 +299,17 @@ th{border-bottom:1px solid rgba(0,229,255,.18)}
     <div class="brand">
       <div class="brand-mark">
         <svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-label="CRIMES AUTO">
-          <defs><linearGradient id="lgAuth" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
-          <path d="M16 1.5l12.5 4.6v8.4c0 7.7-5.2 13.7-12.5 16.5C8.7 28.2 3.5 22.2 3.5 14.5V6.1z" fill="url(#lgAuth)"/>
-          <circle cx="13.7" cy="13.7" r="5" fill="none" stroke="#08141f" stroke-width="2.3"/>
-          <line x1="17.6" y1="17.6" x2="22.6" y2="22.6" stroke="#08141f" stroke-width="2.8" stroke-linecap="round"/>
+          <defs><linearGradient id="lgAuth" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00e5ff"/><stop offset=".52" stop-color="#8a2be2"/><stop offset="1" stop-color="#ff2d95"/></linearGradient></defs>
+          <path d="M16 2l11.5 4.2v7.8c0 7.2-4.8 12.9-11.5 15.6C9.3 26.9 4.5 21.2 4.5 14V6.2z" fill="url(#lgAuth)" fill-opacity=".13" stroke="url(#lgAuth)" stroke-width="1.4"/>
+          <g fill="none" stroke="url(#lgAuth)" stroke-width="1" stroke-linecap="round">
+            <path d="M10.8 13.8a5.2 5.2 0 0 1 10.4 0v1.4"/>
+            <path d="M12.8 13.8a3.2 3.2 0 0 1 6.4 0v2.4"/>
+            <path d="M14.8 13.8a1.2 1.2 0 0 1 2.4 0v3.2"/>
+            <path d="M11 16.6c.4 2.3 1.5 4 2.9 5.3"/>
+          </g>
+          <circle cx="20.4" cy="18.9" r="4.4" fill="var(--bg)" stroke="url(#lgAuth)" stroke-width="1.5"/>
+          <path d="M18 18.9a2.4 2.4 0 0 1 4.8 0" fill="none" stroke="url(#lgAuth)" stroke-width=".8" stroke-linecap="round" opacity=".8"/>
+          <line x1="23.7" y1="22.2" x2="27.4" y2="25.8" stroke="url(#lgAuth)" stroke-width="1.9" stroke-linecap="round"/>
         </svg>
       </div>
       <div>
@@ -351,10 +359,17 @@ th{border-bottom:1px solid rgba(0,229,255,.18)}
     <div class="brand">
       <div class="brand-mark">
         <svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-label="CRIMES AUTO">
-          <defs><linearGradient id="lgSide" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
-          <path d="M16 1.5l12.5 4.6v8.4c0 7.7-5.2 13.7-12.5 16.5C8.7 28.2 3.5 22.2 3.5 14.5V6.1z" fill="url(#lgSide)"/>
-          <circle cx="13.7" cy="13.7" r="5" fill="none" stroke="#08141f" stroke-width="2.3"/>
-          <line x1="17.6" y1="17.6" x2="22.6" y2="22.6" stroke="#08141f" stroke-width="2.8" stroke-linecap="round"/>
+          <defs><linearGradient id="lgSide" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00e5ff"/><stop offset=".52" stop-color="#8a2be2"/><stop offset="1" stop-color="#ff2d95"/></linearGradient></defs>
+          <path d="M16 2l11.5 4.2v7.8c0 7.2-4.8 12.9-11.5 15.6C9.3 26.9 4.5 21.2 4.5 14V6.2z" fill="url(#lgSide)" fill-opacity=".13" stroke="url(#lgSide)" stroke-width="1.4"/>
+          <g fill="none" stroke="url(#lgSide)" stroke-width="1" stroke-linecap="round">
+            <path d="M10.8 13.8a5.2 5.2 0 0 1 10.4 0v1.4"/>
+            <path d="M12.8 13.8a3.2 3.2 0 0 1 6.4 0v2.4"/>
+            <path d="M14.8 13.8a1.2 1.2 0 0 1 2.4 0v3.2"/>
+            <path d="M11 16.6c.4 2.3 1.5 4 2.9 5.3"/>
+          </g>
+          <circle cx="20.4" cy="18.9" r="4.4" fill="var(--bg)" stroke="url(#lgSide)" stroke-width="1.5"/>
+          <path d="M18 18.9a2.4 2.4 0 0 1 4.8 0" fill="none" stroke="url(#lgSide)" stroke-width=".8" stroke-linecap="round" opacity=".8"/>
+          <line x1="23.7" y1="22.2" x2="27.4" y2="25.8" stroke="url(#lgSide)" stroke-width="1.9" stroke-linecap="round"/>
         </svg>
       </div>
       <div>
