@@ -27,3 +27,8 @@ __pycache__/
 *.pyo
 .claude/
 *.backup-*.db
+
+# ===== virtualenv สำหรับรัน/ทดสอบในเครื่อง (ไม่เก็บใน git) =====
+.venv/
+venv/
+.env

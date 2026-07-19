@@ -3,3 +3,4 @@ waitress
 pywebview
 pythonnet
 playwright
+openpyxl

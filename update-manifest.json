@@ -1,5 +1,5 @@
 {
-  "version": "1.0.0",
-  "url": "https://raw.githubusercontent.com/bng1689-dev/crimes-updates/main/CRIMES_AUTO_update_v1.0.0.zip",
-  "notes": "เวอร์ชันแรก (ไฟล์ตัวอย่าง — ไฟล์จริงอยู่ที่ public repo crimes-updates)"
+  "version": "1.1.0",
+  "url": "https://raw.githubusercontent.com/bng1689-dev/crimes-updates/main/CRIMES_AUTO_update_v1.1.0.zip",
+  "notes": "เวอร์ชัน 1.1.0 — รองรับป๊อบอัพ 'ระบุเหตุผลการสืบค้น' อัตโนมัติ (ติ๊ก 'ตรวจสอบทั่วไป' + เหตุผล 'ค้นทั่วไป' + ยืนยันค้นหา) · ค้นเนียนเหมือนคนกดจริงมากขึ้น (สุ่มจังหวะไม่สม่ำเสมอ + เลื่อนเมาส์ก่อนคลิก + คลิกแบบ trusted) · ลดการถูกตรวจจับว่าเป็นบอท (ปล่อยค่าจริงของ Chrome + เปิด sandbox ไม่มีแถบเตือน --no-sandbox) · แก้รายการ dependency (openpyxl)"
 }

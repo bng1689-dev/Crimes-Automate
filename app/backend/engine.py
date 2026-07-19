@@ -31,25 +31,71 @@ SEARCH_URL = "https://bdasearch.crimespolice.com/bdasearch/#/bda/search/criteria
 DETAIL_HASH = "/bda/search/detail"
 CRITERIA_HASH = "/bda/search/criteria/person"
 
+# ป๊อบอัพ 'โปรดระบุเหตุผลที่สืบค้นข้อมูล' ที่เด้งขึ้นหลังกดปุ่มค้นหาทุกครั้ง
+SEARCH_REASON_LABEL = "ตรวจสอบทั่วไป"   # ช่องที่ต้องติ๊กในป๊อบอัพ
+SEARCH_REASON_TEXT = "ค้นทั่วไป"        # เหตุผลที่กรอกในช่องระบุเหตุผล
+SEARCH_CONFIRM_TEXT = "ยืนยันค้นหา"     # ปุ่มยืนยันในป๊อบอัพ (สั่งให้การค้นทำงานจริง)
+
 YELLOW = PatternFill(start_color="FFFF00", end_color="FFFF00", fill_type="solid")
 RED = PatternFill(start_color="FF6B6B", end_color="FF6B6B", fill_type="solid")
 
 USER_DATA_DIR = Path.home() / ".crimes_auto_profile"
 
 # ---- ทำงานบนเครื่องผู้ใช้ + ลดร่องรอยการเป็นบอทอัตโนมัติ ----
-# ใช้ Chrome จริงของเครื่อง (channel="chrome") + ปิดธง automation + แก้ค่า navigator
-# เพื่อให้เว็บ CRIMES เห็นเป็นการใช้งานปกติจากเบราว์เซอร์ของผู้ใช้ (ไม่ใช่ headless bot)
+# หลักการ: "แก้ให้น้อยที่สุด" — Chrome จริงของเครื่อง (channel="chrome") รายงานค่าที่ถูกต้อง
+# อยู่แล้ว (plugins, window.chrome, WebGL, vendor, userAgentData ฯลฯ) การไปปลอมทับกลับ
+# "เพิ่มร่องรอย" ให้ตรวจจับง่ายขึ้น เราจึงปล่อยค่าจริงไว้ และจัดการเฉพาะจุดที่จำเป็นเท่านั้น
 STEALTH_ARGS = [
     "--start-maximized",
-    "--disable-blink-features=AutomationControlled",
+    "--disable-blink-features=AutomationControlled",   # ทำให้ navigator.webdriver = false ตั้งแต่ระดับเบราว์เซอร์
     "--no-default-browser-check",
     "--no-first-run",
 ]
-STEALTH_INIT_JS = """
-Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
-window.chrome = window.chrome || { runtime: {} };
-Object.defineProperty(navigator, 'languages', {get: () => ['th-TH','th','en-US','en']});
-Object.defineProperty(navigator, 'plugins', {get: () => [1,2,3,4,5]});
+# init script ที่ฝังก่อนสคริปต์ของหน้าเว็บ — ติดตั้งเฉพาะ (1) หน้ากาก Function.toString
+# ให้ getter ที่เราแทรกยัง stringify เป็น native code และ (2) ตาข่ายกัน webdriver ที่ทำงาน
+# เฉพาะกรณีหลุดมาเป็น true (เช่นตกไปใช้ Chromium สำรอง) — บน Chrome จริงจะไม่แตะอะไรเลย
+STEALTH_INIT_JS = r"""
+(() => {
+  'use strict';
+  // ---- (1) หน้ากาก Function.prototype.toString ให้รายงานเป็น native code ----
+  // ใช้ Proxy + WeakMap: getter ที่เราลงทะเบียนจะ stringify เป็น "function <name>() { [native code] }"
+  // และ toString ตัวมันเองก็รายงาน native (toString.toString()) — ปิดช่องตรวจว่า navigator ถูกแพตช์
+  let masq = (fn) => fn;
+  try {
+    const nativeToString = Function.prototype.toString;
+    const masks = new WeakMap();
+    const proxy = new Proxy(nativeToString, {
+      apply(target, thisArg, args) {
+        if (thisArg === proxy) return 'function toString() { [native code] }';
+        if (masks.has(thisArg)) return 'function ' + masks.get(thisArg) + '() { [native code] }';
+        return Reflect.apply(target, thisArg, args);
+      }
+    });
+    Function.prototype.toString = proxy;
+    masq = (fn, name) => { try { masks.set(fn, name); } catch (e) {} return fn; };
+  } catch (e) {}
+
+  // ---- (2) navigator.webdriver — ตาข่ายกันเฉพาะเวลาหลุด ----
+  // Chrome จริง + --disable-blink-features=AutomationControlled คืน boolean `false` อยู่แล้ว (ค่าจริง)
+  // ปกติจึงไม่ทำอะไร — จะแทรกก็ต่อเมื่ออ่านได้ `true` (แฟล็กไม่ทำงาน/ตกไปใช้ Chromium สำรอง)
+  // และแทรกให้เหมือน native เป๊ะ: accessor บน Navigator.prototype (ไม่ใช่ own property ของ instance)
+  // คืน boolean false (ไม่ใช่ undefined) และผูกกับหน้ากาก toString ให้ getter ดู native
+  try {
+    if (navigator.webdriver === true) {
+      const getter = masq(function webdriver() { return false; }, 'get webdriver');
+      Object.defineProperty(Navigator.prototype, 'webdriver', {
+        get: getter, configurable: true, enumerable: true
+      });
+    }
+  } catch (e) {}
+
+  // ---- ตั้งใจ "ไม่แตะ" (Chrome จริงถูกต้องอยู่แล้ว การปลอมจะกลายเป็นร่องรอย) ----
+  // navigator.plugins / mimeTypes            -> PluginArray/PDF จริง prototype ถูกต้อง
+  // window.chrome (runtime/loadTimes/csi/app) -> object จริงของ Chrome
+  // navigator.languages / language           -> ค่าจริงจากโปรไฟล์ Chrome (สอดคล้องกันเองอยู่แล้ว)
+  // vendor / userAgentData / UA / Client Hints -> จริงและสอดคล้องกัน
+  // WebGL, canvas, AudioContext, deviceMemory, hardwareConcurrency, permissions, screen -> จริงทั้งหมด
+})();
 """
 
 
@@ -109,12 +155,32 @@ def launch_browser(p, headless=False):
         headless=headless,
         no_viewport=True,
         args=STEALTH_ARGS,
+        # เนียนเหมือน Chrome ของคนทั่วไปบน Windows:
+        chromium_sandbox=True,                        # เปิด sandbox → ไม่มีแถบเตือน --no-sandbox + เหมือนคนใช้จริง
+        ignore_default_args=["--enable-automation"],  # กันแฟล็ก automation ที่ Playwright บางเวอร์ชันเคยใส่มา
+        # ไม่ตั้ง locale/timezone เอง — ปล่อยให้โปรไฟล์ Chrome จริงขับ navigator.language/languages +
+        # Accept-Language + timezone ให้สอดคล้องกันตามค่าจริงของเครื่อง (เนียนกว่าการบังคับทับ)
     )
-    try:
-        ctx = p.chromium.launch_persistent_context(channel="chrome", **common)  # Chrome ของเครื่อง
-    except Exception:
-        clean_profile_lock()
-        ctx = p.chromium.launch_persistent_context(**common)          # สำรอง: Chromium ของ Playwright
+    # ใช้ Chrome จริงของเครื่องก่อนเสมอ (เนียนสุด) — ลอง 2 ครั้ง เผื่อโปรไฟล์ค้าง
+    ctx = None
+    for attempt in range(2):
+        try:
+            ctx = p.chromium.launch_persistent_context(channel="chrome", **common)  # Chrome ของเครื่อง
+            break
+        except Exception as e:
+            print(f"[stealth] เปิด Chrome ของเครื่องไม่สำเร็จ (ครั้งที่ {attempt + 1}): {e}")
+            clean_profile_lock()
+    if ctx is None:
+        # สำรอง: Chromium ของ Playwright — เตือนให้ชัด เพราะลายนิ้วมือต่างจาก Chrome จริงมาก (ตรวจจับว่าเป็นบอทง่ายขึ้น)
+        print("[stealth][!] ใช้ Chromium สำรองแทน Chrome ของเครื่อง — ลายนิ้วมือเบราว์เซอร์จะดูเป็นบอทง่ายขึ้น "
+              "โปรดติดตั้ง/เปิด Google Chrome เพื่อความเนียนสูงสุด")
+        try:
+            ctx = p.chromium.launch_persistent_context(**common)
+        except Exception:
+            # บางเครื่อง (เช่น container) เปิด sandbox ไม่ได้ → ลองอีกครั้งแบบผ่อนปรน sandbox
+            relaxed = dict(common)
+            relaxed.pop("chromium_sandbox", None)
+            ctx = p.chromium.launch_persistent_context(**relaxed)
     try:
         ctx.add_init_script(STEALTH_INIT_JS)
     except Exception:
@@ -147,7 +213,20 @@ def set_speed(level):
 
 
 def sleep_range(lo, hi):
-    time.sleep(random.uniform(lo, hi) * DELAY_FACTOR)
+    """หน่วงเวลาแบบสุ่มให้เหมือนมนุษย์กดเอง — จังหวะไม่สม่ำเสมอ ไม่ติดๆกันเท่ากันทุกครั้ง
+
+    - ใช้การกระจายแบบ triangular (เอนเข้าหาค่ากลาง) แทน uniform แบน ๆ
+      ทำให้เวลาส่วนใหญ่อยู่ช่วงกลางแต่ยังแกว่งได้ทั้งเร็ว/ช้า
+    - บางครั้ง (~12%) เว้นจังหวะยาวขึ้นเหมือนคนหยุดคิด/ละมือ เพื่อไม่ให้จังหวะเป็นแพตเทิร์นเดิมซ้ำ ๆ
+    """
+    if hi <= lo:
+        t = lo
+    else:
+        t = random.triangular(lo, hi, (lo + hi) / 2.0)
+    # เว้นจังหวะยาวเป็นครั้งคราว (เหมือนคนเผลอ/คิด) — ตัดความสม่ำเสมอของการค้นติดๆกัน
+    if random.random() < 0.12:
+        t += random.uniform(0.6, 2.0)
+    time.sleep(t * DELAY_FACTOR)
 
 
 def normalize_id(raw):
@@ -171,26 +250,78 @@ def human_type(page, selector, text):
         page.keyboard.type(ch, delay=int(random.randint(30, 110) * DELAY_FACTOR))
 
 
-def ensure_checkboxes(page):
-    """ติ๊ก 'คดีอาญา' เพียงช่องเดียว และเอาติ๊กช่องอื่นทั้งหมดออก (ก่อนกดค้นหาทุกครั้ง)"""
-    page.evaluate(
-        r"""
-        () => {
-          const cbs = Array.from(document.querySelectorAll('input[type="checkbox"]'));
-          for (const cb of cbs) {
-            // อ่านชื่อกำกับของ checkbox จาก nb-checkbox/label ที่ครอบอยู่
-            const host = cb.closest('nb-checkbox') || cb.closest('label') || cb.parentElement;
-            const label = ((host && host.textContent) || '').replace(/\s+/g, '');
-            const isCriminal = label === 'คดีอาญา';
-            if (isCriminal) {
-              if (!cb.checked) cb.click();      // ต้องติ๊ก
-            } else {
-              if (cb.checked) cb.click();       // ช่องอื่นๆ ต้องเอาติ๊กออก
-            }
-          }
-        }
-        """
+def human_move_to(page, locator):
+    """ขยับเมาส์แบบมนุษย์ไปยังกลางองค์ประกอบ พร้อมหน่วงสั้น ๆ ก่อนคลิก
+    — กันการคลิกแบบ 'ไม่มีการเคลื่อนเมาส์นำ' ที่ดูเป็นสคริปต์ (isTrusted/พฤติกรรม)
+    คืน True ถ้าขยับได้, False ถ้าหา bounding box ไม่ได้ (ให้คลิกได้ตามปกติ)"""
+    try:
+        box = locator.bounding_box()
+        if not box:
+            return False
+        cx = box["x"] + box["width"] / 2 + random.uniform(-4, 4)
+        cy = box["y"] + box["height"] / 2 + random.uniform(-3, 3)
+        page.mouse.move(cx, cy, steps=random.randint(8, 20))
+        sleep_range(0.05, 0.2)
+        return True
+    except Exception:
+        return False
+
+
+def _checkbox_snapshot(page):
+    """อ่านสถานะ checkbox ทั้งหมด (อ่านอย่างเดียว ไม่ใช่การคลิก จึงไม่เป็นสัญญาณบอท)"""
+    return page.evaluate(
+        r"""() => Array.from(document.querySelectorAll('input[type="checkbox"]')).map((cb, i) => {
+          const host = cb.closest('nb-checkbox') || cb.closest('label') || cb.parentElement;
+          return { i, label: ((host && host.textContent) || '').replace(/\s+/g, ''), checked: cb.checked };
+        })"""
     )
+
+
+def _checkbox_wrong(info):
+    """คืน index ของช่องที่สถานะยังไม่ถูก: 'คดีอาญา' ต้องติ๊ก, ที่เหลือต้องไม่ติ๊ก"""
+    return [c["i"] for c in info if bool(c["checked"]) != (c["label"] == "คดีอาญา")]
+
+
+def ensure_checkboxes(page):
+    """ติ๊ก 'คดีอาญา' เพียงช่องเดียว และเอาติ๊กช่องอื่นทั้งหมดออก (ก่อนกดค้นหาทุกครั้ง)
+
+    คลิกจริงของ Playwright (trusted input ผ่าน CDP) เป็นหลัก เพื่อไม่ให้เป็นสัญญาณบอท
+    แล้ว 'ตรวจสอบสถานะจริง' อีกครั้ง — ถ้ายังไม่ถูกค่อย fallback เป็น JS click
+    เพื่อรับประกันว่าเงื่อนไขการค้นถูกต้องเสมอ (ความถูกต้องสำคัญกว่าความเนียน)
+    """
+    info = _checkbox_snapshot(page)
+    todo = _checkbox_wrong(info)
+    if not todo:
+        return
+
+    # (A) คลิกจริงผ่าน Playwright — คลิกที่ตัวครอบ nb-checkbox (สิ่งที่คนคลิกจริง) ถ้าเข้าคู่กัน 1:1,
+    #     ไม่งั้นคลิก native input โดยตรงแบบ force (ยัง trusted อยู่ เพราะเป็น input event จริงของ CDP)
+    hosts = page.locator("nb-checkbox")
+    boxes = page.locator('input[type="checkbox"]')
+    try:
+        one_to_one = (hosts.count() == boxes.count() == len(info))
+    except Exception:
+        one_to_one = False
+    for i in todo:
+        try:
+            if one_to_one and hosts.nth(i).count() > 0:
+                human_move_to(page, hosts.nth(i))
+                hosts.nth(i).click()
+            else:
+                boxes.nth(i).click(force=True)
+        except Exception:
+            pass
+
+    # (B) ตรวจสถานะจริงซ้ำ — ถ้ายังผิด รับประกันด้วย JS click (fallback สุดท้าย)
+    still = _checkbox_wrong(_checkbox_snapshot(page))
+    if still:
+        page.evaluate(
+            r"""(idxs) => {
+              const cbs = document.querySelectorAll('input[type="checkbox"]');
+              for (const i of idxs) { const cb = cbs[i]; if (cb) cb.click(); }
+            }""",
+            still,
+        )
 
 
 def click_search(page):
@@ -201,6 +332,7 @@ def click_search(page):
         try:
             loc = page.locator(sel)
             if loc.count() > 0:
+                human_move_to(page, loc.first)   # ขยับเมาส์เข้าหาปุ่มก่อนคลิก (เหมือนคนกด)
                 loc.first.click()
                 return True
         except Exception:
@@ -214,6 +346,78 @@ def click_search(page):
         }"""
     )
     return bool(ok)
+
+
+def confirm_search_reason(page, reason=None, note=None, timeout=8000):
+    """จัดการป๊อบอัพ 'โปรดระบุเหตุผลที่สืบค้นข้อมูล' ที่เด้งขึ้นหลังกดปุ่มค้นหา
+
+    ขั้นตอน: ติ๊ก 'ตรวจสอบทั่วไป' → พิมพ์เหตุผล 'ค้นทั่วไป' → กด 'ยืนยันค้นหา'
+    (การกดยืนยันคือสิ่งที่สั่งให้การค้นทำงานจริง)
+
+    คืน True ถ้าจัดการป๊อบอัพและกดยืนยันสำเร็จ,
+    คืน False ถ้าไม่พบป๊อบอัพภายในเวลาที่กำหนด (เผื่อบางกรณีระบบไม่เด้งป๊อบอัพ)
+    """
+    reason = SEARCH_REASON_TEXT if reason is None else reason
+    N = note or (lambda m: None)
+
+    # รอป๊อบอัพเรนเดอร์ — ดูจากปุ่ม 'ยืนยันค้นหา'
+    try:
+        page.wait_for_selector(f'text={SEARCH_CONFIRM_TEXT}', timeout=timeout)
+    except PWTimeout:
+        N("ไม่พบป๊อบอัพระบุเหตุผล — ข้ามขั้นยืนยัน (ค้นต่อตามปกติ)")
+        return False
+    sleep_range(0.3, 0.8)
+
+    # 1) ติ๊ก 'ตรวจสอบทั่วไป' (เทียบชื่อกำกับของ checkbox แบบตัดช่องว่าง)
+    page.evaluate(
+        r"""(label) => {
+          const norm = s => (s || '').replace(/\s+/g, '');
+          const want = norm(label);
+          for (const cb of document.querySelectorAll('input[type="checkbox"]')) {
+            const host = cb.closest('nb-checkbox') || cb.closest('label') || cb.parentElement;
+            if (norm(host && host.textContent).includes(want) && !cb.checked) cb.click();
+          }
+        }""",
+        SEARCH_REASON_LABEL,
+    )
+    N(f"ติ๊ก '{SEARCH_REASON_LABEL}' แล้ว")
+    sleep_range(0.3, 0.7)
+
+    # 2) พิมพ์เหตุผลแบบมนุษย์ (ช่อง placeholder 'ระบุเหตุผล...')
+    reason_sel = 'input[placeholder*="ระบุเหตุผล"], textarea[placeholder*="ระบุเหตุผล"]'
+    try:
+        if page.locator(reason_sel).count() > 0:
+            human_type(page, reason_sel, reason)
+            N(f"พิมพ์เหตุผล '{reason}' แล้ว")
+    except Exception:
+        pass
+    sleep_range(0.3, 0.8)
+
+    # 3) กด 'ยืนยันค้นหา' — ลอง locator ก่อน แล้ว fallback ผ่าน JS (เทียบข้อความตรงตัว)
+    clicked = False
+    for sel in (f'button:has-text("{SEARCH_CONFIRM_TEXT}")',
+                f'div.color-yellow-hard:has-text("{SEARCH_CONFIRM_TEXT}")'):
+        try:
+            loc = page.locator(sel)
+            if loc.count() > 0:
+                human_move_to(page, loc.first)   # ขยับเมาส์เข้าหาปุ่มก่อนคลิก (เหมือนคนกด)
+                loc.first.click()
+                clicked = True
+                break
+        except Exception:
+            pass
+    if not clicked:
+        clicked = bool(page.evaluate(
+            r"""(txt) => {
+              const els = Array.from(document.querySelectorAll('button, div, a, span'));
+              const t = els.find(e => ((e.textContent || '').trim()) === txt);
+              if (t) { (t.closest('button,[role=button]') || t).click(); return true; }
+              return false;
+            }""",
+            SEARCH_CONFIRM_TEXT,
+        ))
+    N("กดยืนยันค้นหา: " + ("สำเร็จ ✓" if clicked else "ไม่พบปุ่มยืนยัน ✗"))
+    return clicked
 
 
 def extract_year(case_no):
@@ -274,12 +478,28 @@ def read_table_rows(page):
 
 
 def click_row(page, index):
+    """เปิดคดีตามลำดับในตาราง — คลิกจริงของ Playwright (trusted) ก่อน, fallback JS ถ้าคลิกไม่ได้
+
+    index นับเฉพาะแถวข้อมูล (ข้ามแถวหัวตาราง) ให้ตรงกับ read_table_rows()
+    """
+    try:
+        # แถวข้อมูลลำดับที่ index = tr ตัวที่ (index+1) เพราะข้ามหัวตาราง (tr แรก)
+        row = page.locator("table").first.locator("tr").nth(index + 1)
+        lbl = row.locator("label")
+        target = lbl.first if lbl.count() > 0 else row   # คลิก label ก่อน (เหมือนคนคลิก), ไม่งั้นทั้งแถว
+        human_move_to(page, target)
+        target.click()
+        return
+    except Exception:
+        pass
+    # fallback: JS click เดิม (untrusted) — ใช้เฉพาะเมื่อคลิกจริงไม่ได้
     page.evaluate(
         f"""
         () => {{
           const t = document.querySelector('table');
           const rs = Array.from(t.querySelectorAll('tr')).slice(1);
           const r = rs[{index}];
+          if (!r) return;
           const target = r.querySelector('label') || r;
           target.click();
         }}
@@ -380,6 +600,13 @@ def search_one_id(page, national_id, pause=None, note=None):
         return None
     clicked = click_search(page)
     N("กดปุ่มค้นหา: " + ("สำเร็จ ✓" if clicked else "ไม่พบปุ่ม/กดไม่ได้ ✗"))
+    sleep_range(0.3, 0.7)
+
+    # ป๊อบอัพระบุเหตุผล: ติ๊ก 'ตรวจสอบทั่วไป' + เหตุผล 'ค้นทั่วไป' + กดยืนยันค้นหา
+    # (การกดยืนยันในป๊อบอัพนี้คือสิ่งที่สั่งให้ระบบเริ่มค้นจริง)
+    if not P(f"ยืนยันเหตุผลค้นหา: ติ๊ก '{SEARCH_REASON_LABEL}' + ระบุ '{SEARCH_REASON_TEXT}'"):
+        return None
+    confirm_search_reason(page, note=N)
     try:
         page.wait_for_load_state("networkidle", timeout=20000)
     except PWTimeout:
