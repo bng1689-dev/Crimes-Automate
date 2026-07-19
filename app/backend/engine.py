@@ -31,6 +31,11 @@ SEARCH_URL = "https://bdasearch.crimespolice.com/bdasearch/#/bda/search/criteria
 DETAIL_HASH = "/bda/search/detail"
 CRITERIA_HASH = "/bda/search/criteria/person"
 
+# ป๊อบอัพ 'โปรดระบุเหตุผลที่สืบค้นข้อมูล' ที่เด้งขึ้นหลังกดปุ่มค้นหาทุกครั้ง
+SEARCH_REASON_LABEL = "ตรวจสอบทั่วไป"   # ช่องที่ต้องติ๊กในป๊อบอัพ
+SEARCH_REASON_TEXT = "ค้นทั่วไป"        # เหตุผลที่กรอกในช่องระบุเหตุผล
+SEARCH_CONFIRM_TEXT = "ยืนยันค้นหา"     # ปุ่มยืนยันในป๊อบอัพ (สั่งให้การค้นทำงานจริง)
+
 YELLOW = PatternFill(start_color="FFFF00", end_color="FFFF00", fill_type="solid")
 RED = PatternFill(start_color="FF6B6B", end_color="FF6B6B", fill_type="solid")
 
@@ -147,7 +152,20 @@ def set_speed(level):
 
 
 def sleep_range(lo, hi):
-    time.sleep(random.uniform(lo, hi) * DELAY_FACTOR)
+    """หน่วงเวลาแบบสุ่มให้เหมือนมนุษย์กดเอง — จังหวะไม่สม่ำเสมอ ไม่ติดๆกันเท่ากันทุกครั้ง
+
+    - ใช้การกระจายแบบ triangular (เอนเข้าหาค่ากลาง) แทน uniform แบน ๆ
+      ทำให้เวลาส่วนใหญ่อยู่ช่วงกลางแต่ยังแกว่งได้ทั้งเร็ว/ช้า
+    - บางครั้ง (~12%) เว้นจังหวะยาวขึ้นเหมือนคนหยุดคิด/ละมือ เพื่อไม่ให้จังหวะเป็นแพตเทิร์นเดิมซ้ำ ๆ
+    """
+    if hi <= lo:
+        t = lo
+    else:
+        t = random.triangular(lo, hi, (lo + hi) / 2.0)
+    # เว้นจังหวะยาวเป็นครั้งคราว (เหมือนคนเผลอ/คิด) — ตัดความสม่ำเสมอของการค้นติดๆกัน
+    if random.random() < 0.12:
+        t += random.uniform(0.6, 2.0)
+    time.sleep(t * DELAY_FACTOR)
 
 
 def normalize_id(raw):
@@ -214,6 +232,77 @@ def click_search(page):
         }"""
     )
     return bool(ok)
+
+
+def confirm_search_reason(page, reason=None, note=None, timeout=8000):
+    """จัดการป๊อบอัพ 'โปรดระบุเหตุผลที่สืบค้นข้อมูล' ที่เด้งขึ้นหลังกดปุ่มค้นหา
+
+    ขั้นตอน: ติ๊ก 'ตรวจสอบทั่วไป' → พิมพ์เหตุผล 'ค้นทั่วไป' → กด 'ยืนยันค้นหา'
+    (การกดยืนยันคือสิ่งที่สั่งให้การค้นทำงานจริง)
+
+    คืน True ถ้าจัดการป๊อบอัพและกดยืนยันสำเร็จ,
+    คืน False ถ้าไม่พบป๊อบอัพภายในเวลาที่กำหนด (เผื่อบางกรณีระบบไม่เด้งป๊อบอัพ)
+    """
+    reason = SEARCH_REASON_TEXT if reason is None else reason
+    N = note or (lambda m: None)
+
+    # รอป๊อบอัพเรนเดอร์ — ดูจากปุ่ม 'ยืนยันค้นหา'
+    try:
+        page.wait_for_selector(f'text={SEARCH_CONFIRM_TEXT}', timeout=timeout)
+    except PWTimeout:
+        N("ไม่พบป๊อบอัพระบุเหตุผล — ข้ามขั้นยืนยัน (ค้นต่อตามปกติ)")
+        return False
+    sleep_range(0.3, 0.8)
+
+    # 1) ติ๊ก 'ตรวจสอบทั่วไป' (เทียบชื่อกำกับของ checkbox แบบตัดช่องว่าง)
+    page.evaluate(
+        r"""(label) => {
+          const norm = s => (s || '').replace(/\s+/g, '');
+          const want = norm(label);
+          for (const cb of document.querySelectorAll('input[type="checkbox"]')) {
+            const host = cb.closest('nb-checkbox') || cb.closest('label') || cb.parentElement;
+            if (norm(host && host.textContent).includes(want) && !cb.checked) cb.click();
+          }
+        }""",
+        SEARCH_REASON_LABEL,
+    )
+    N(f"ติ๊ก '{SEARCH_REASON_LABEL}' แล้ว")
+    sleep_range(0.3, 0.7)
+
+    # 2) พิมพ์เหตุผลแบบมนุษย์ (ช่อง placeholder 'ระบุเหตุผล...')
+    reason_sel = 'input[placeholder*="ระบุเหตุผล"], textarea[placeholder*="ระบุเหตุผล"]'
+    try:
+        if page.locator(reason_sel).count() > 0:
+            human_type(page, reason_sel, reason)
+            N(f"พิมพ์เหตุผล '{reason}' แล้ว")
+    except Exception:
+        pass
+    sleep_range(0.3, 0.8)
+
+    # 3) กด 'ยืนยันค้นหา' — ลอง locator ก่อน แล้ว fallback ผ่าน JS (เทียบข้อความตรงตัว)
+    clicked = False
+    for sel in (f'button:has-text("{SEARCH_CONFIRM_TEXT}")',
+                f'div.color-yellow-hard:has-text("{SEARCH_CONFIRM_TEXT}")'):
+        try:
+            loc = page.locator(sel)
+            if loc.count() > 0:
+                loc.first.click()
+                clicked = True
+                break
+        except Exception:
+            pass
+    if not clicked:
+        clicked = bool(page.evaluate(
+            r"""(txt) => {
+              const els = Array.from(document.querySelectorAll('button, div, a, span'));
+              const t = els.find(e => ((e.textContent || '').trim()) === txt);
+              if (t) { (t.closest('button,[role=button]') || t).click(); return true; }
+              return false;
+            }""",
+            SEARCH_CONFIRM_TEXT,
+        ))
+    N("กดยืนยันค้นหา: " + ("สำเร็จ ✓" if clicked else "ไม่พบปุ่มยืนยัน ✗"))
+    return clicked
 
 
 def extract_year(case_no):
@@ -380,6 +469,13 @@ def search_one_id(page, national_id, pause=None, note=None):
         return None
     clicked = click_search(page)
     N("กดปุ่มค้นหา: " + ("สำเร็จ ✓" if clicked else "ไม่พบปุ่ม/กดไม่ได้ ✗"))
+    sleep_range(0.3, 0.7)
+
+    # ป๊อบอัพระบุเหตุผล: ติ๊ก 'ตรวจสอบทั่วไป' + เหตุผล 'ค้นทั่วไป' + กดยืนยันค้นหา
+    # (การกดยืนยันในป๊อบอัพนี้คือสิ่งที่สั่งให้ระบบเริ่มค้นจริง)
+    if not P(f"ยืนยันเหตุผลค้นหา: ติ๊ก '{SEARCH_REASON_LABEL}' + ระบุ '{SEARCH_REASON_TEXT}'"):
+        return None
+    confirm_search_reason(page, note=N)
     try:
         page.wait_for_load_state("networkidle", timeout=20000)
     except PWTimeout:
