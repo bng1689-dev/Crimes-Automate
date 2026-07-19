@@ -42,19 +42,60 @@ RED = PatternFill(start_color="FF6B6B", end_color="FF6B6B", fill_type="solid")
 USER_DATA_DIR = Path.home() / ".crimes_auto_profile"
 
 # ---- ทำงานบนเครื่องผู้ใช้ + ลดร่องรอยการเป็นบอทอัตโนมัติ ----
-# ใช้ Chrome จริงของเครื่อง (channel="chrome") + ปิดธง automation + แก้ค่า navigator
-# เพื่อให้เว็บ CRIMES เห็นเป็นการใช้งานปกติจากเบราว์เซอร์ของผู้ใช้ (ไม่ใช่ headless bot)
+# หลักการ: "แก้ให้น้อยที่สุด" — Chrome จริงของเครื่อง (channel="chrome") รายงานค่าที่ถูกต้อง
+# อยู่แล้ว (plugins, window.chrome, WebGL, vendor, userAgentData ฯลฯ) การไปปลอมทับกลับ
+# "เพิ่มร่องรอย" ให้ตรวจจับง่ายขึ้น เราจึงปล่อยค่าจริงไว้ และจัดการเฉพาะจุดที่จำเป็นเท่านั้น
 STEALTH_ARGS = [
     "--start-maximized",
-    "--disable-blink-features=AutomationControlled",
+    "--disable-blink-features=AutomationControlled",   # ทำให้ navigator.webdriver = false ตั้งแต่ระดับเบราว์เซอร์
     "--no-default-browser-check",
     "--no-first-run",
 ]
-STEALTH_INIT_JS = """
-Object.defineProperty(navigator, 'webdriver', {get: () => undefined});
-window.chrome = window.chrome || { runtime: {} };
-Object.defineProperty(navigator, 'languages', {get: () => ['th-TH','th','en-US','en']});
-Object.defineProperty(navigator, 'plugins', {get: () => [1,2,3,4,5]});
+# init script ที่ฝังก่อนสคริปต์ของหน้าเว็บ — ติดตั้งเฉพาะ (1) หน้ากาก Function.toString
+# ให้ getter ที่เราแทรกยัง stringify เป็น native code และ (2) ตาข่ายกัน webdriver ที่ทำงาน
+# เฉพาะกรณีหลุดมาเป็น true (เช่นตกไปใช้ Chromium สำรอง) — บน Chrome จริงจะไม่แตะอะไรเลย
+STEALTH_INIT_JS = r"""
+(() => {
+  'use strict';
+  // ---- (1) หน้ากาก Function.prototype.toString ให้รายงานเป็น native code ----
+  // ใช้ Proxy + WeakMap: getter ที่เราลงทะเบียนจะ stringify เป็น "function <name>() { [native code] }"
+  // และ toString ตัวมันเองก็รายงาน native (toString.toString()) — ปิดช่องตรวจว่า navigator ถูกแพตช์
+  let masq = (fn) => fn;
+  try {
+    const nativeToString = Function.prototype.toString;
+    const masks = new WeakMap();
+    const proxy = new Proxy(nativeToString, {
+      apply(target, thisArg, args) {
+        if (thisArg === proxy) return 'function toString() { [native code] }';
+        if (masks.has(thisArg)) return 'function ' + masks.get(thisArg) + '() { [native code] }';
+        return Reflect.apply(target, thisArg, args);
+      }
+    });
+    Function.prototype.toString = proxy;
+    masq = (fn, name) => { try { masks.set(fn, name); } catch (e) {} return fn; };
+  } catch (e) {}
+
+  // ---- (2) navigator.webdriver — ตาข่ายกันเฉพาะเวลาหลุด ----
+  // Chrome จริง + --disable-blink-features=AutomationControlled คืน boolean `false` อยู่แล้ว (ค่าจริง)
+  // ปกติจึงไม่ทำอะไร — จะแทรกก็ต่อเมื่ออ่านได้ `true` (แฟล็กไม่ทำงาน/ตกไปใช้ Chromium สำรอง)
+  // และแทรกให้เหมือน native เป๊ะ: accessor บน Navigator.prototype (ไม่ใช่ own property ของ instance)
+  // คืน boolean false (ไม่ใช่ undefined) และผูกกับหน้ากาก toString ให้ getter ดู native
+  try {
+    if (navigator.webdriver === true) {
+      const getter = masq(function webdriver() { return false; }, 'get webdriver');
+      Object.defineProperty(Navigator.prototype, 'webdriver', {
+        get: getter, configurable: true, enumerable: true
+      });
+    }
+  } catch (e) {}
+
+  // ---- ตั้งใจ "ไม่แตะ" (Chrome จริงถูกต้องอยู่แล้ว การปลอมจะกลายเป็นร่องรอย) ----
+  // navigator.plugins / mimeTypes            -> PluginArray/PDF จริง prototype ถูกต้อง
+  // window.chrome (runtime/loadTimes/csi/app) -> object จริงของ Chrome
+  // navigator.languages / language           -> ค่าจริงจากโปรไฟล์ Chrome (สอดคล้องกันเองอยู่แล้ว)
+  // vendor / userAgentData / UA / Client Hints -> จริงและสอดคล้องกัน
+  // WebGL, canvas, AudioContext, deviceMemory, hardwareConcurrency, permissions, screen -> จริงทั้งหมด
+})();
 """
 
 
@@ -114,12 +155,32 @@ def launch_browser(p, headless=False):
         headless=headless,
         no_viewport=True,
         args=STEALTH_ARGS,
+        # เนียนเหมือน Chrome ของคนทั่วไปบน Windows:
+        chromium_sandbox=True,                        # เปิด sandbox → ไม่มีแถบเตือน --no-sandbox + เหมือนคนใช้จริง
+        ignore_default_args=["--enable-automation"],  # กันแฟล็ก automation ที่ Playwright บางเวอร์ชันเคยใส่มา
+        # ไม่ตั้ง locale/timezone เอง — ปล่อยให้โปรไฟล์ Chrome จริงขับ navigator.language/languages +
+        # Accept-Language + timezone ให้สอดคล้องกันตามค่าจริงของเครื่อง (เนียนกว่าการบังคับทับ)
     )
-    try:
-        ctx = p.chromium.launch_persistent_context(channel="chrome", **common)  # Chrome ของเครื่อง
-    except Exception:
-        clean_profile_lock()
-        ctx = p.chromium.launch_persistent_context(**common)          # สำรอง: Chromium ของ Playwright
+    # ใช้ Chrome จริงของเครื่องก่อนเสมอ (เนียนสุด) — ลอง 2 ครั้ง เผื่อโปรไฟล์ค้าง
+    ctx = None
+    for attempt in range(2):
+        try:
+            ctx = p.chromium.launch_persistent_context(channel="chrome", **common)  # Chrome ของเครื่อง
+            break
+        except Exception as e:
+            print(f"[stealth] เปิด Chrome ของเครื่องไม่สำเร็จ (ครั้งที่ {attempt + 1}): {e}")
+            clean_profile_lock()
+    if ctx is None:
+        # สำรอง: Chromium ของ Playwright — เตือนให้ชัด เพราะลายนิ้วมือต่างจาก Chrome จริงมาก (ตรวจจับว่าเป็นบอทง่ายขึ้น)
+        print("[stealth][!] ใช้ Chromium สำรองแทน Chrome ของเครื่อง — ลายนิ้วมือเบราว์เซอร์จะดูเป็นบอทง่ายขึ้น "
+              "โปรดติดตั้ง/เปิด Google Chrome เพื่อความเนียนสูงสุด")
+        try:
+            ctx = p.chromium.launch_persistent_context(**common)
+        except Exception:
+            # บางเครื่อง (เช่น container) เปิด sandbox ไม่ได้ → ลองอีกครั้งแบบผ่อนปรน sandbox
+            relaxed = dict(common)
+            relaxed.pop("chromium_sandbox", None)
+            ctx = p.chromium.launch_persistent_context(**relaxed)
     try:
         ctx.add_init_script(STEALTH_INIT_JS)
     except Exception:
@@ -189,6 +250,23 @@ def human_type(page, selector, text):
         page.keyboard.type(ch, delay=int(random.randint(30, 110) * DELAY_FACTOR))
 
 
+def human_move_to(page, locator):
+    """ขยับเมาส์แบบมนุษย์ไปยังกลางองค์ประกอบ พร้อมหน่วงสั้น ๆ ก่อนคลิก
+    — กันการคลิกแบบ 'ไม่มีการเคลื่อนเมาส์นำ' ที่ดูเป็นสคริปต์ (isTrusted/พฤติกรรม)
+    คืน True ถ้าขยับได้, False ถ้าหา bounding box ไม่ได้ (ให้คลิกได้ตามปกติ)"""
+    try:
+        box = locator.bounding_box()
+        if not box:
+            return False
+        cx = box["x"] + box["width"] / 2 + random.uniform(-4, 4)
+        cy = box["y"] + box["height"] / 2 + random.uniform(-3, 3)
+        page.mouse.move(cx, cy, steps=random.randint(8, 20))
+        sleep_range(0.05, 0.2)
+        return True
+    except Exception:
+        return False
+
+
 def ensure_checkboxes(page):
     """ติ๊ก 'คดีอาญา' เพียงช่องเดียว และเอาติ๊กช่องอื่นทั้งหมดออก (ก่อนกดค้นหาทุกครั้ง)"""
     page.evaluate(
@@ -219,6 +297,7 @@ def click_search(page):
         try:
             loc = page.locator(sel)
             if loc.count() > 0:
+                human_move_to(page, loc.first)   # ขยับเมาส์เข้าหาปุ่มก่อนคลิก (เหมือนคนกด)
                 loc.first.click()
                 return True
         except Exception:
@@ -286,6 +365,7 @@ def confirm_search_reason(page, reason=None, note=None, timeout=8000):
         try:
             loc = page.locator(sel)
             if loc.count() > 0:
+                human_move_to(page, loc.first)   # ขยับเมาส์เข้าหาปุ่มก่อนคลิก (เหมือนคนกด)
                 loc.first.click()
                 clicked = True
                 break
