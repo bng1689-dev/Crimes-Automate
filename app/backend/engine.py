@@ -267,26 +267,61 @@ def human_move_to(page, locator):
         return False
 
 
-def ensure_checkboxes(page):
-    """ติ๊ก 'คดีอาญา' เพียงช่องเดียว และเอาติ๊กช่องอื่นทั้งหมดออก (ก่อนกดค้นหาทุกครั้ง)"""
-    page.evaluate(
-        r"""
-        () => {
-          const cbs = Array.from(document.querySelectorAll('input[type="checkbox"]'));
-          for (const cb of cbs) {
-            // อ่านชื่อกำกับของ checkbox จาก nb-checkbox/label ที่ครอบอยู่
-            const host = cb.closest('nb-checkbox') || cb.closest('label') || cb.parentElement;
-            const label = ((host && host.textContent) || '').replace(/\s+/g, '');
-            const isCriminal = label === 'คดีอาญา';
-            if (isCriminal) {
-              if (!cb.checked) cb.click();      // ต้องติ๊ก
-            } else {
-              if (cb.checked) cb.click();       // ช่องอื่นๆ ต้องเอาติ๊กออก
-            }
-          }
-        }
-        """
+def _checkbox_snapshot(page):
+    """อ่านสถานะ checkbox ทั้งหมด (อ่านอย่างเดียว ไม่ใช่การคลิก จึงไม่เป็นสัญญาณบอท)"""
+    return page.evaluate(
+        r"""() => Array.from(document.querySelectorAll('input[type="checkbox"]')).map((cb, i) => {
+          const host = cb.closest('nb-checkbox') || cb.closest('label') || cb.parentElement;
+          return { i, label: ((host && host.textContent) || '').replace(/\s+/g, ''), checked: cb.checked };
+        })"""
     )
+
+
+def _checkbox_wrong(info):
+    """คืน index ของช่องที่สถานะยังไม่ถูก: 'คดีอาญา' ต้องติ๊ก, ที่เหลือต้องไม่ติ๊ก"""
+    return [c["i"] for c in info if bool(c["checked"]) != (c["label"] == "คดีอาญา")]
+
+
+def ensure_checkboxes(page):
+    """ติ๊ก 'คดีอาญา' เพียงช่องเดียว และเอาติ๊กช่องอื่นทั้งหมดออก (ก่อนกดค้นหาทุกครั้ง)
+
+    คลิกจริงของ Playwright (trusted input ผ่าน CDP) เป็นหลัก เพื่อไม่ให้เป็นสัญญาณบอท
+    แล้ว 'ตรวจสอบสถานะจริง' อีกครั้ง — ถ้ายังไม่ถูกค่อย fallback เป็น JS click
+    เพื่อรับประกันว่าเงื่อนไขการค้นถูกต้องเสมอ (ความถูกต้องสำคัญกว่าความเนียน)
+    """
+    info = _checkbox_snapshot(page)
+    todo = _checkbox_wrong(info)
+    if not todo:
+        return
+
+    # (A) คลิกจริงผ่าน Playwright — คลิกที่ตัวครอบ nb-checkbox (สิ่งที่คนคลิกจริง) ถ้าเข้าคู่กัน 1:1,
+    #     ไม่งั้นคลิก native input โดยตรงแบบ force (ยัง trusted อยู่ เพราะเป็น input event จริงของ CDP)
+    hosts = page.locator("nb-checkbox")
+    boxes = page.locator('input[type="checkbox"]')
+    try:
+        one_to_one = (hosts.count() == boxes.count() == len(info))
+    except Exception:
+        one_to_one = False
+    for i in todo:
+        try:
+            if one_to_one and hosts.nth(i).count() > 0:
+                human_move_to(page, hosts.nth(i))
+                hosts.nth(i).click()
+            else:
+                boxes.nth(i).click(force=True)
+        except Exception:
+            pass
+
+    # (B) ตรวจสถานะจริงซ้ำ — ถ้ายังผิด รับประกันด้วย JS click (fallback สุดท้าย)
+    still = _checkbox_wrong(_checkbox_snapshot(page))
+    if still:
+        page.evaluate(
+            r"""(idxs) => {
+              const cbs = document.querySelectorAll('input[type="checkbox"]');
+              for (const i of idxs) { const cb = cbs[i]; if (cb) cb.click(); }
+            }""",
+            still,
+        )
 
 
 def click_search(page):
@@ -443,12 +478,28 @@ def read_table_rows(page):
 
 
 def click_row(page, index):
+    """เปิดคดีตามลำดับในตาราง — คลิกจริงของ Playwright (trusted) ก่อน, fallback JS ถ้าคลิกไม่ได้
+
+    index นับเฉพาะแถวข้อมูล (ข้ามแถวหัวตาราง) ให้ตรงกับ read_table_rows()
+    """
+    try:
+        # แถวข้อมูลลำดับที่ index = tr ตัวที่ (index+1) เพราะข้ามหัวตาราง (tr แรก)
+        row = page.locator("table").first.locator("tr").nth(index + 1)
+        lbl = row.locator("label")
+        target = lbl.first if lbl.count() > 0 else row   # คลิก label ก่อน (เหมือนคนคลิก), ไม่งั้นทั้งแถว
+        human_move_to(page, target)
+        target.click()
+        return
+    except Exception:
+        pass
+    # fallback: JS click เดิม (untrusted) — ใช้เฉพาะเมื่อคลิกจริงไม่ได้
     page.evaluate(
         f"""
         () => {{
           const t = document.querySelector('table');
           const rs = Array.from(t.querySelectorAll('tr')).slice(1);
           const r = rs[{index}];
+          if (!r) return;
           const target = r.querySelector('label') || r;
           target.click();
         }}
