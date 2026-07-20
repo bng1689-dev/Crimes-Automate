@@ -1035,6 +1035,60 @@ def api_billing_summary():
     })
 
 
+@app.route("/api/admin/billing/export")
+@admin_required
+def api_billing_export():
+    """ส่งออกสรุปการเงินรายเดือนเป็นไฟล์ Excel (.xlsx) ให้ดาวน์โหลด (Super Admin)"""
+    import io
+
+    import openpyxl
+    from openpyxl.styles import Alignment, Font
+
+    ym = request.args.get("ym", "")
+    months = db.available_months()
+    if not ym and months:
+        ym = months[0]
+    summary = db.billing_monthly_summary(ym) if ym else []
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "สรุปการเงิน"
+    ws.append([f"สรุปการเงินประจำเดือน {ym or '(ทั้งหมด)'}"])
+    ws["A1"].font = Font(bold=True, size=14)
+    ws.append([])
+    headers = ["ลำดับ", "ชื่อผู้ใช้", "ชื่อที่แสดง", "จำนวนค้น",
+               "อัตรา/ชื่อ (บาท)", "ยอดเงิน (บาท)", "หมายเหตุ"]
+    ws.append(headers)
+    for cell in ws[ws.max_row]:
+        cell.font = Font(bold=True)
+    for i, s in enumerate(summary, 1):
+        note = (s.get("note") or "")
+        if s.get("adjusted"):
+            note = (note + " (ปรับยอด)").strip()
+        ws.append([i, s["username"], s.get("display_name", ""), s["count"],
+                   s["rate"], round(s["amount"], 2), note])
+    total_count = sum(s["count"] for s in summary)
+    total_amount = round(sum(s["amount"] for s in summary), 2)
+    ws.append([])
+    ws.append(["", "", "รวมทั้งหมด", total_count, "", total_amount, ""])
+    for cell in ws[ws.max_row]:
+        cell.font = Font(bold=True)
+    ws["F1"].alignment = Alignment(horizontal="right")
+    widths = [8, 18, 22, 12, 16, 16, 30]
+    for idx, w in enumerate(widths, 1):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(idx)].width = w
+
+    bio = io.BytesIO()
+    wb.save(bio)
+    bio.seek(0)
+    _audit("billing_export", f"ym={ym or 'all'} members={len(summary)}")
+    return send_file(
+        bio, as_attachment=True,
+        download_name=f"สรุปการเงิน_{ym or 'all'}.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
+
+
 @app.route("/api/admin/billing/adjust/<int:uid>", methods=["POST"])
 @login_required
 def api_billing_adjust(uid):
