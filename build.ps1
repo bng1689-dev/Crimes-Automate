@@ -33,7 +33,7 @@ function Die($m) { Write-Host "    [X] $m" -ForegroundColor Red; exit 1 }
 if (-not (Test-Path $Py)) { Die "ไม่พบ runtime\python.exe ($Py) — รัน setup-runtime.ps1 ก่อน เพื่อเตรียม runtime\ + browsers\" }
 
 # ---------- 1) คอมไพล์ตรวจโค้ด Python ทั้งหมด ----------
-Info "1/7 คอมไพล์ตรวจโค้ด Python"
+Info "1/8 คอมไพล์ตรวจโค้ด Python"
 $pyFiles = @(
     "app\backend\config.py","app\backend\db.py","app\backend\auth.py",
     "app\backend\engine.py","app\backend\worker.py","app\backend\server.py",
@@ -45,7 +45,7 @@ if ($LASTEXITCODE -ne 0) { Die "คอมไพล์ไม่ผ่าน — �
 Ok "โค้ด Python คอมไพล์ผ่านทั้งหมด"
 
 # ---------- 2) ตรวจ/เตรียมเบราว์เซอร์ออฟไลน์ ----------
-Info "2/7 ตรวจเบราว์เซอร์ที่แถมมา (browsers\)"
+Info "2/8 ตรวจเบราว์เซอร์ที่แถมมา (browsers\)"
 $browsers = Join-Path $Root "browsers"
 $chromeExe = $null
 if (Test-Path $browsers) {
@@ -66,7 +66,7 @@ if (-not $chromeExe) {
 Ok "พบ Chromium: $($chromeExe.FullName)"
 
 # ---------- 3) ใบรับรอง self-signed (สร้างครั้งแรก / ใช้ซ้ำถ้ามี) ----------
-Info "3/7 เตรียมใบรับรอง self-signed สำหรับเซ็นโค้ด"
+Info "3/8 เตรียมใบรับรอง self-signed สำหรับเซ็นโค้ด"
 $cert = $null
 if (-not $RenewCert) {
     $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
@@ -85,7 +85,7 @@ if (-not $cert) {
 }
 
 # ---------- 4) สร้าง staging สะอาด (กันข้อมูลส่วนตัว) ----------
-Info "4/7 สร้างชุดติดตั้งสะอาด (staging)"
+Info "4/8 สร้างชุดติดตั้งสะอาด (staging)"
 if (Test-Path $BuildDir) { Remove-Item $BuildDir -Recurse -Force }
 New-Item -ItemType Directory -Force -Path $Stage | Out-Null
 # ก๊อปทั้งหมด ยกเว้น: ข้อมูลส่วนตัว / โฟลเดอร์ build,dist / cache
@@ -107,7 +107,7 @@ Remove-Item (Join-Path $Stage "build.ps1") -Force -ErrorAction SilentlyContinue
 Ok "staging: $Stage"
 
 # ---------- 5) เซ็นตัวติดตั้ง/ตัวอัปเดต + ส่งออกใบรับรองสาธารณะ ----------
-Info "5/7 เซ็นโค้ด Install.ps1 + Update.ps1 (self-sign) + ส่งออกใบรับรอง"
+Info "5/8 เซ็นโค้ด Install.ps1 + Update.ps1 (self-sign) + ส่งออกใบรับรอง"
 foreach ($name in 'Install.ps1','Update.ps1') {
     $ps1 = Join-Path $Stage $name
     if (-not (Test-Path $ps1)) { Die "ไม่พบ $name ใน staging" }
@@ -128,7 +128,7 @@ if ($SkipZip) {
     Write-Host "เสร็จ (ข้าม zip) — staging พร้อมที่: $Stage" -ForegroundColor Green
     return
 }
-Info "6/7 บีบชุดติดตั้งเต็ม (offline) เป็น zip"
+Info "6/8 บีบชุดติดตั้งเต็ม (offline) เป็น zip"
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
 if (Test-Path $DistZip) { Remove-Item $DistZip -Force }
 Push-Location $BuildDir
@@ -140,7 +140,7 @@ $fullMb = (Get-Item $DistZip).Length / 1MB
 Ok ("ชุดติดตั้งเต็ม: {0} ({1:N0} MB)" -f (Split-Path $DistZip -Leaf), $fullMb)
 
 # ---------- 7) แพ็กชุดอัปเดต (โค้ดอย่างเดียว — ไฟล์เล็ก) ----------
-Info "7/7 บีบชุดอัปเดต (เฉพาะโค้ด app\ + ตัวอัปเดตที่เซ็นแล้ว)"
+Info "7/8 บีบชุดอัปเดต (เฉพาะโค้ด app\ + ตัวอัปเดตที่เซ็นแล้ว)"
 $UpStage = Join-Path $BuildDir "update\CRIMES_AUTO_update"
 New-Item -ItemType Directory -Force -Path $UpStage | Out-Null
 # app\ สะอาด (จาก staging เต็มซึ่งกันข้อมูลส่วนตัวออกแล้ว) + ไฟล์ตัวอัปเดตที่เซ็นแล้ว + ใบรับรอง
@@ -159,13 +159,43 @@ if ($upRc -ne 0 -or -not (Test-Path $UpdateZip)) { Die "สร้างชุด
 $upMb = (Get-Item $UpdateZip).Length / 1MB
 Ok ("ชุดอัปเดต: {0} ({1:N1} MB)" -f (Split-Path $UpdateZip -Leaf), $upMb)
 
+# ---------- 8) สร้าง update-manifest.json อัตโนมัติ (พร้อมก๊อปไปวางใน repo C-auto-updates) ----------
+Info "8/8 สร้าง update-manifest.json (เติม version/url/sha256 ให้อัตโนมัติ)"
+$sha256 = (Get-FileHash -Algorithm SHA256 -Path $UpdateZip).Hash.ToLower()
+$RepoOwner = "bng1689-dev"; $UpdatesRepo = "C-auto-updates"
+$RawBase = "https://raw.githubusercontent.com/$RepoOwner/$UpdatesRepo/main"
+$ZipUrl = "$RawBase/CRIMES_AUTO_update_v$Version.zip"
+$ManifestUrl = "$RawBase/update-manifest.json"
+# คง notes เดิมจาก update-manifest.json ในรากรีโป (ถ้ามี) ไม่งั้นใส่ข้อความเริ่มต้น
+$notes = ""
+$repoManifest = Join-Path $Root "update-manifest.json"
+if (Test-Path $repoManifest) {
+    try { $notes = (Get-Content $repoManifest -Raw -Encoding UTF8 | ConvertFrom-Json).notes } catch { $notes = "" }
+}
+if ([string]::IsNullOrWhiteSpace($notes)) { $notes = "เวอร์ชัน $Version" }
+$notesEsc = ($notes -replace '\\','\\') -replace '"','\"'
+$manifestJson = @"
+{
+  "version": "$Version",
+  "url": "$ZipUrl",
+  "sha256": "$sha256",
+  "notes": "$notesEsc"
+}
+"@
+$outManifest = Join-Path $DistDir "update-manifest.json"
+# UTF-8 "ไม่มี BOM" — ฝั่งแอปอ่านด้วย json.loads(decode utf-8) ถ้ามี BOM จะ parse พัง
+[System.IO.File]::WriteAllText($outManifest, $manifestJson, (New-Object System.Text.UTF8Encoding($false)))
+Ok "manifest: $outManifest  (SHA-256 = $sha256)"
+
 Write-Host ""
 Write-Host "========================================================" -ForegroundColor Green
 Write-Host ("  BUILD สำเร็จ!  เวอร์ชัน {0}" -f $Version) -ForegroundColor Green
 Write-Host ("  ชุดติดตั้งเต็ม : {0}  ({1:N0} MB)" -f (Split-Path $DistZip -Leaf), $fullMb) -ForegroundColor Green
 Write-Host ("  ชุดอัปเดต      : {0}  ({1:N1} MB)" -f (Split-Path $UpdateZip -Leaf), $upMb) -ForegroundColor Green
+Write-Host ("  manifest       : update-manifest.json  (sha256 เติมให้แล้ว)") -ForegroundColor Green
 Write-Host "  ลายเซ็น        : self-signed ($CertSubject)" -ForegroundColor Green
 Write-Host "  ที่เก็บ         : $DistDir" -ForegroundColor Green
 Write-Host "========================================================" -ForegroundColor Green
 Write-Host "  * ติดตั้งครั้งแรก -> แจก CRIMES_AUTO_offline.zip" -ForegroundColor DarkGray
-Write-Host "  * อัปเดตภายหลัง  -> แจก CRIMES_AUTO_update_vX.zip (เล็ก เก็บข้อมูลเดิม)" -ForegroundColor DarkGray
+Write-Host "  * อัปเดตภายหลัง  -> อัป CRIMES_AUTO_update_vX.zip + update-manifest.json ขึ้น repo $RepoOwner/$UpdatesRepo" -ForegroundColor DarkGray
+Write-Host ("  * เครื่องลูกตรวจอัปเดตจาก: {0}" -f $ManifestUrl) -ForegroundColor DarkGray
