@@ -23,9 +23,8 @@ if (-not (Test-Path (Join-Path $Src "runtime\python.exe"))) {
     Write-Host "    จึงใช้ติดตั้งตรง ๆ ไม่ได้" -ForegroundColor Yellow
     Write-Host ""
     Write-Host "    วิธีที่ถูกต้อง (บนเครื่องที่ต่ออินเทอร์เน็ต):" -ForegroundColor Cyan
-    Write-Host "      1) เตรียม runtime + browsers ครั้งแรก:  setup-runtime.ps1" -ForegroundColor Cyan
-    Write-Host "      2) สร้างชุดติดตั้ง:  build.ps1   -> ได้ dist\CRIMES_AUTO_offline.zip" -ForegroundColor Cyan
-    Write-Host "      3) แตกไฟล์ CRIMES_AUTO_offline.zip นั้น แล้วดับเบิลคลิก ติดตั้ง.bat" -ForegroundColor Cyan
+    Write-Host "      1) ดับเบิลคลิก  สร้างชุดติดตั้ง.bat  (เตรียม runtime + สร้าง zip ให้อัตโนมัติ)" -ForegroundColor Cyan
+    Write-Host "      2) แตกไฟล์ dist\CRIMES_AUTO_offline.zip ที่ได้ แล้วดับเบิลคลิก ติดตั้ง.bat ในนั้น" -ForegroundColor Cyan
     Write-Host ""
     Read-Host "กด Enter เพื่อปิด"
     exit 1

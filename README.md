@@ -52,6 +52,10 @@ update-manifest.json   ป้ายบอกเวอร์ชันล่าส
 
 ### ผู้ดูแล (สร้างชุดติดตั้ง/อัปเดต — บน Windows)
 > ⚠️ ซอร์สจาก GitHub **ยังติดตั้งตรง ๆ ไม่ได้** — ต้องเตรียม `runtime\` (Python ในตัว) + `browsers\` (Chromium) ก่อน (ไม่ได้เก็บใน repo เพราะ ~600MB)
+
+**ง่ายสุด (ดับเบิลคลิก):** บนเครื่องที่ต่อเน็ต → ดับเบิลคลิก **`สร้างชุดติดตั้ง.bat`** — เตรียม runtime+browsers แล้วสร้าง `dist\CRIMES_AUTO_offline.zip` ให้อัตโนมัติ
+
+**หรือรันเอง (PowerShell):**
 ```powershell
 # ครั้งแรกบนเครื่องที่ต่อเน็ต: เตรียม runtime\ + browsers\ (โหลด Python embeddable + ไลบรารี + Chromium)
 powershell -ExecutionPolicy Bypass -File setup-runtime.ps1
