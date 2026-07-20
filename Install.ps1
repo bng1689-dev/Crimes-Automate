@@ -6,9 +6,12 @@
 $ErrorActionPreference = "Stop"
 $Src = $PSScriptRoot
 
+$verFile = Join-Path $Src "app\VERSION"
+$ver = if (Test-Path $verFile) { (Get-Content $verFile -Raw).Trim() } else { "" }
 Write-Host ""
 Write-Host "============================================"
 Write-Host "   ติดตั้ง CRIMES AUTO  (ระบบค้นประวัติอัตโนมัติ)"
+if ($ver) { Write-Host ("   เวอร์ชัน: {0}" -f $ver) }
 Write-Host "============================================"
 Write-Host ""
 
