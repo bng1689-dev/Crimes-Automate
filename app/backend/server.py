@@ -14,8 +14,7 @@ from datetime import timedelta
 from functools import wraps
 from pathlib import Path
 
-from flask import (Flask, jsonify, redirect, render_template, request,
-                   send_file, session, url_for)
+from flask import Flask, jsonify, redirect, request, send_file, session
 from werkzeug.utils import secure_filename
 
 # ให้ backend/ อยู่บน import path เสมอ (รองรับทั้ง `python backend/server.py` และ `python -m backend.server`)
@@ -67,7 +66,7 @@ def login_required(f):
         if not session.get("user_id"):
             if request.path.startswith("/api/"):
                 return jsonify({"error": "unauthorized"}), 401
-            return redirect(url_for("login"))
+            return redirect("/")
         return f(*a, **k)
     return wrap
 
@@ -78,7 +77,7 @@ def admin_required(f):
         if not session.get("user_id"):
             if request.path.startswith("/api/"):
                 return jsonify({"error": "unauthorized"}), 401
-            return redirect(url_for("login"))
+            return redirect("/")
         if session.get("role") != "super_admin":
             return jsonify({"error": "ไม่มีสิทธิ์ (ต้องเป็น Super Admin)"}), 403
         return f(*a, **k)
@@ -122,57 +121,9 @@ def index():
     return send_file(config.FRONTEND_DIR / "index.html")
 
 
-@app.route("/setup", methods=["GET", "POST"])
-def setup():
-    if auth.is_configured():
-        return redirect(url_for("login"))
-    if request.method == "POST":
-        username = (request.form.get("username") or "").strip()
-        pw = request.form.get("password", "")
-        pw2 = request.form.get("password2", "")
-        display = (request.form.get("display_name") or "").strip()
-        if not username or len(username) < 3:
-            return render_template("login.html", setup=True, error="ชื่อผู้ใช้อย่างน้อย 3 ตัวอักษร")
-        if len(pw) < 6:
-            return render_template("login.html", setup=True, error="รหัสผ่านอย่างน้อย 6 ตัว")
-        if pw != pw2:
-            return render_template("login.html", setup=True, error="รหัสผ่านไม่ตรงกัน")
-        uid = db.create_user(username, pw, display_name=display, role="super_admin")
-        session["user_id"] = uid
-        session["username"] = username
-        session["role"] = "super_admin"
-        session["display_name"] = display
-        session.permanent = False
-        return redirect(url_for("index"))
-    return render_template("login.html", setup=True)
-
-
-@app.route("/login", methods=["GET", "POST"])
-def login():
-    if not auth.is_configured():
-        return redirect(url_for("setup"))
-    if request.method == "POST":
-        username = (request.form.get("username") or "").strip()
-        pw = request.form.get("password", "")
-        user = db.verify_user(username, pw)
-        if user:
-            session["user_id"] = user["id"]
-            session["username"] = user["username"]
-            session["role"] = user["role"]
-            session["display_name"] = user["display_name"]
-            session.permanent = False
-            return redirect(url_for("index"))
-        return render_template("login.html", error="ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
-    return render_template("login.html")
-
-
-@app.route("/logout", methods=["POST", "GET"])
-def logout():
-    session.clear()
-    return redirect(url_for("login"))
-
-
 # ---------------- API: auth (สำหรับ Single-Page HTML) ----------------
+# หมายเหตุ: การ setup/login/logout ทำผ่าน JSON API ด้านล่างทั้งหมด
+# (SPA เรียก /api/setup, /api/login, /api/logout) — ไม่มีหน้า HTML ฝั่งเซิร์ฟเวอร์แล้ว
 @app.route("/api/auth/state")
 def api_auth_state():
     return jsonify({
