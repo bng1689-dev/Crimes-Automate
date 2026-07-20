@@ -332,7 +332,8 @@ function updateBanner(s){
   banner.classList.toggle("hidden", !visible);
   if(!visible){ return; }
   const names = {launching:"กำลังเปิดเบราว์เซอร์",awaiting_login:"รอยืนยัน login",running:"กำลังค้นหา",done:"เสร็จสมบูรณ์",stopped:"หยุดแล้ว",error:"ผิดพลาด"};
-  $("#rbState").textContent = (names[s.state]||s.state) + (s.step_mode ? " · ทีละขั้น" : "");
+  $("#rbState").textContent = (names[s.state]||s.state) + (s.step_mode ? " · ทีละขั้น" : "")
+    + (s.recording ? ` · 🔴 บันทึก ${s.recording_steps||0} สเต็ป` : "");
   // โหมดทีละขั้น: เน้นแสดงขั้นปัจจุบัน
   if(s.awaiting_step && s.current_step){
     $("#rbMsg").textContent = "⏸ รอกด 'ทำขั้นต่อไป': " + s.current_step;
@@ -718,6 +719,7 @@ const AUDIT_LABELS = {
   member_update:"แก้ไขสมาชิก", member_delete:"ลบสมาชิก", billing_export:"ส่งออกรายงานการเงิน",
 };
 async function loadAudit(){
+  loadRecordings();
   const d = await api("/api/admin/audit?limit=300");
   const el = $("#auditTable");
   if(!el) return;
@@ -735,6 +737,23 @@ async function loadAudit(){
         <td>${esc(e.detail||"")}</td>
         <td class="muted" style="font-size:11px">${esc(e.ip||"")}</td>
       </tr>`;}).join("")+
+    `</tbody></table>`;
+}
+async function loadRecordings(){
+  const el = $("#recTable");
+  if(!el) return;
+  const d = await api("/api/admin/recordings");
+  const rows = (d && d.recordings) || [];
+  if(!rows.length){ el.innerHTML = '<div class="qempty">ยังไม่มีบันทึก — ลองค้นแบบ “โหมดทีละขั้น” สักครั้ง</div>'; return; }
+  el.innerHTML = `<table><thead><tr><th>เริ่ม</th><th>เสร็จ</th><th>บัญชี</th><th>สเต็ป</th><th>สถานะ</th><th></th></tr></thead><tbody>`+
+    rows.map(r=>`<tr>
+        <td style="white-space:nowrap">${esc(r.started||r.name)}</td>
+        <td style="white-space:nowrap">${esc(r.finished||"—")}</td>
+        <td>${esc(r.account||"—")}</td>
+        <td>${r.steps||0}</td>
+        <td>${r.done?'<span class="badge b-found">เสร็จ</span>':'<span class="badge b-amber">ค้างอยู่</span>'}</td>
+        <td><a class="btn-ghost btn-sm" href="/api/admin/recordings/${encodeURIComponent(r.name)}/download">⬇ .zip</a></td>
+      </tr>`).join("")+
     `</tbody></table>`;
 }
 const _btnRefreshAudit = $("#btnRefreshAudit");

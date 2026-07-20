@@ -12,6 +12,7 @@ import hashlib
 import json
 import random
 import re
+import shutil
 import sys
 import time
 from pathlib import Path
@@ -628,6 +629,151 @@ def capture_diagnostics(page, label="error", keep_sets=20):
         return saved_png or saved_html
     except Exception:
         return None
+
+
+# ==================== บันทึกการทำงานโหมดทีละขั้น (manual recording) ====================
+# เก็บ "สิ่งที่เกิดขึ้นจริงแต่ละสเต็ป" ตอนคนทำเอง (ทีละขั้น) เป็นข้อมูล ไว้เอาไปปรับ engine
+# เมื่อเว็บ CRIMES เปลี่ยน DOM — ต่อ 1 สเต็ปเก็บ: คำอธิบาย + URL + ภาพหน้าจอ + HTML + ผล + เวลา
+# 1 เซสชัน = 1 โฟลเดอร์ (recordings/manual_YYYYMMDD-HHMMSS): steps.jsonl + stepNNN.png/html + summary.json
+def _recordings_dir():
+    try:
+        import config as _cfg
+        d = Path(_cfg.DATA_DIR) / "recordings"
+    except Exception:
+        d = USER_DATA_DIR / "recordings"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _prune_recordings(base, keep_sessions):
+    """เก็บเซสชันบันทึกล่าสุดไว้ ~keep_sessions เซสชัน (ลบเก่ากันดิสก์บวม)"""
+    try:
+        dirs = sorted([p for p in base.glob("manual_*") if p.is_dir()], key=lambda p: p.name)
+        for d in dirs[:max(0, len(dirs) - keep_sessions)]:
+            shutil.rmtree(d, ignore_errors=True)
+    except Exception:
+        pass
+
+
+class ManualRecorder:
+    """บันทึกการทำงานโหมดทีละขั้น (manual) เป็นข้อมูลไว้ปรับปรุงระบบเมื่อเว็บเปลี่ยน DOM"""
+
+    def __init__(self, account="", keep_sessions=15):
+        base = _recordings_dir()
+        _prune_recordings(base, keep_sessions - 1)   # เผื่อที่ให้เซสชันใหม่
+        # ชื่อชุดตามเวลา (วินาที) — ถ้าชนกัน (สร้างในวินาทีเดียวกัน) เติมลำดับกันชื่อซ้ำ
+        stamp = "manual_" + time.strftime("%Y%m%d-%H%M%S")
+        name, seq = stamp, 2
+        while (base / name).exists():
+            name = f"{stamp}-{seq}"
+            seq += 1
+        self.name = name
+        self.dir = base / self.name
+        self.dir.mkdir(parents=True, exist_ok=True)
+        self.steps_path = self.dir / "steps.jsonl"
+        self.n = 0
+        self._cur = None
+        self.account = account or ""
+        self.context = ""
+        self.started = time.strftime("%Y-%m-%d %H:%M:%S")
+
+    def set_context(self, ctx):
+        """บริบทของสเต็ปถัดไป เช่น เลขบัตรที่กำลังค้น (ปิดบังแล้ว)"""
+        self.context = str(ctx or "")
+
+    def step(self, page, desc):
+        """เริ่มบันทึกสเต็ปใหม่ — เก็บภาพหน้าจอ + HTML ของหน้าปัจจุบัน (ก่อนลงมือทำ)"""
+        self._flush()
+        self.n += 1
+        stem = "step%03d" % self.n
+        rec = {"i": self.n, "time": time.strftime("%H:%M:%S"), "desc": str(desc),
+               "context": self.context, "url": "", "shot": "", "html": "", "notes": []}
+        try:
+            rec["url"] = str(getattr(page, "url", "") or "")
+        except Exception:
+            pass
+        try:
+            page.screenshot(path=str(self.dir / (stem + ".png")))
+            rec["shot"] = stem + ".png"
+        except Exception:
+            pass
+        try:
+            (self.dir / (stem + ".html")).write_text(page.content(), encoding="utf-8")
+            rec["html"] = stem + ".html"
+        except Exception:
+            pass
+        self._cur = rec
+
+    def note(self, msg):
+        """ผลของสเต็ปปัจจุบัน (เช่น กดปุ่มสำเร็จ / พบกี่คดี)"""
+        if self._cur is not None:
+            self._cur["notes"].append(str(msg))
+
+    def _flush(self):
+        if self._cur is None:
+            return
+        try:
+            with open(self.steps_path, "a", encoding="utf-8") as f:
+                f.write(json.dumps(self._cur, ensure_ascii=False) + "\n")
+        except Exception:
+            pass
+        self._cur = None
+
+    def finish(self, page=None):
+        """ปิดเซสชัน: เก็บสถานะสุดท้าย (ถ้ามีหน้า) + เขียน summary.json"""
+        if page is not None:
+            try:
+                self.step(page, "สถานะสุดท้ายหลังจบการทำงาน")
+            except Exception:
+                pass
+        self._flush()
+        summary = {"name": self.name, "account": self.account, "started": self.started,
+                   "finished": time.strftime("%Y-%m-%d %H:%M:%S"), "steps": self.n}
+        try:
+            (self.dir / "summary.json").write_text(
+                json.dumps(summary, ensure_ascii=False, indent=2), encoding="utf-8")
+        except Exception:
+            pass
+        return summary
+
+
+def list_recordings(limit=50):
+    """รายการเซสชันบันทึกโหมดทีละขั้น (ใหม่สุดก่อน)"""
+    base = _recordings_dir()
+    out = []
+    try:
+        dirs = sorted([p for p in base.glob("manual_*") if p.is_dir()],
+                      key=lambda p: p.name, reverse=True)[:limit]
+        for d in dirs:
+            meta = {}
+            sp = d / "summary.json"
+            if sp.exists():
+                try:
+                    meta = json.loads(sp.read_text(encoding="utf-8"))
+                except Exception:
+                    meta = {}
+            steps = meta.get("steps")
+            if steps is None:
+                try:
+                    with open(d / "steps.jsonl", encoding="utf-8") as f:
+                        steps = sum(1 for _ in f)
+                except Exception:
+                    steps = 0
+            out.append({"name": d.name, "started": meta.get("started", ""),
+                        "finished": meta.get("finished", ""),
+                        "account": meta.get("account", ""), "steps": steps,
+                        "done": bool(meta.get("finished"))})
+    except Exception:
+        pass
+    return out
+
+
+def recording_path(name):
+    """คืน path โฟลเดอร์บันทึกถ้าชื่อถูกต้องและมีอยู่จริง (กัน path traversal)"""
+    if not re.match(r"^manual_[0-9]{8}-[0-9]{6}(-[0-9]+)?$", name or ""):
+        return None
+    d = _recordings_dir() / name
+    return d if d.is_dir() else None
 
 
 def _find_id_input_selector(page):
