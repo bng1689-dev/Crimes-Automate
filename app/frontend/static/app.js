@@ -3,7 +3,7 @@ const $ = s => document.querySelector(s);
 const $$ = s => document.querySelectorAll(s);
 const api = async (url, opt) => {
   const r = await fetch(url, opt);
-  if (r.status === 401) { location.href = "/login"; return null; }
+  if (r.status === 401) { showAuth('login'); return null; }
   return r.json().catch(() => ({}));
 };
 const esc = s => (s ?? "").toString().replace(/[&<>"]/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;"}[c]));
@@ -29,6 +29,7 @@ async function loadMe(){
   else $("#sideAccount").textContent = "👤 "+ME.username;
   const roleLabels = {super_admin:"Super Admin", member:"Member"};
   $("#sideRole").textContent = roleLabels[ME.role]||ME.role;
+  if(ME.version && $("#sideVersion")) $("#sideVersion").textContent = "v"+ME.version;
   const isAdmin = ME.role === "super_admin";
   $$(".nav-admin").forEach(b=>b.classList.toggle("hidden", !isAdmin));
   $$(".admin-only").forEach(b=>b.classList.toggle("hidden", !isAdmin));
@@ -42,7 +43,7 @@ $$(".nav-item").forEach(b => b.onclick = () => {
   $$(".view").forEach(s => s.classList.add("hidden"));
   $("#view-" + v).classList.remove("hidden");
   if (v === "dashboard") loadDashboard();
-  if (v === "run") { loadQueue(); loadSpeed(); }
+  if (v === "run") loadQueue();
   if (v === "history") loadHistory();
   if (v === "settings") loadSettings();
   if (v === "members") loadMembers();
@@ -130,6 +131,9 @@ async function loadReports(ym){
     sel.onchange = ()=>{ loadReports(sel.value); loadMyBilling(sel.value); };
   }
   const t = s.totals||{};
+  curSummary = { ym: s.ym||"", totals: t, adjust: s.adjust||null };
+  if($("#btnEditSummary")) $("#btnEditSummary").classList.toggle("hidden", !s.can_adjust);
+  if($("#adjBadge")) $("#adjBadge").classList.toggle("hidden", !t.adjusted);
   $("#rTotal").textContent=t.total||0;
   $("#rFound").textContent=t.found||0;
   $("#rCases").textContent=t.cases||0;
@@ -145,39 +149,40 @@ async function loadReports(ym){
     : '<div class="qempty">ไม่มีข้อมูลเดือนนี้</div>';
 }
 
-/* ---------- step-by-step upload ---------- */
-let currentStep = 1;
-function setStep(n){
-  currentStep = n;
-  for(let i=1;i<=3;i++){
-    const box = $("#step"+i);
-    if(i<n){ box.classList.remove("step-disabled"); box.classList.add("step-done"); }
-    else if(i===n){ box.classList.remove("step-disabled","step-done"); }
-    else { box.classList.add("step-disabled"); box.classList.remove("step-done"); }
-  }
-  $("#cfgOut").disabled = n<2;
-  $("#cfgStart").disabled = n<2;
-  $("#cfgEnd").disabled = n<2;
-  $("#cfgNoYear").disabled = n<2;
-  $("#btnStep2").disabled = n<2;
-  $("#fileInput").disabled = n<3;
-  const dz = $("#dropzone");
-  if(n<3){ dz.classList.add("step-dropzone-disabled"); } else { dz.classList.remove("step-dropzone-disabled"); }
+/* ---------- แก้ไขจำนวนบนแดชบอร์ด (Super Admin + รหัสยืนยัน) ---------- */
+let curSummary = { ym:"", totals:{}, adjust:null };
+$("#btnEditSummary").onclick = ()=>{
+  const t = curSummary.totals||{};
+  const raw = t.raw || t;   // ค่าจริงจากระบบ
+  $("#summaryAdjRaw").innerHTML = `เดือน <b>${esc(curSummary.ym||"—")}</b> · ค่าจริง: ค้น <b>${fmtNum(raw.total||0)}</b> · พบ <b>${fmtNum(raw.found||0)}</b> · คดี <b>${fmtNum(raw.cases||0)}</b> · ไม่พบ <b>${fmtNum(raw.notfound||0)}</b> · ผิดพลาด <b>${fmtNum(raw.error||0)}</b>`;
+  const a = curSummary.adjust||{};
+  const v = x => (x===null||x===undefined) ? "" : x;
+  $("#adjTotal").value=v(a.total); $("#adjFound").value=v(a.found); $("#adjCases").value=v(a.cases);
+  $("#adjNotfound").value=v(a.notfound); $("#adjError").value=v(a.error);
+  $("#adjSumNote").value=a.note||""; $("#adjSumCode").value=""; $("#adjSumMsg").textContent="";
+  $("#summaryAdjModal").classList.remove("hidden");
+};
+$("#btnAdjSumCancel").onclick = ()=>$("#summaryAdjModal").classList.add("hidden");
+async function saveSummaryAdjust(reset){
+  const code = $("#adjSumCode").value;
+  if(!code){ $("#adjSumMsg").textContent="กรุณาใส่รหัสยืนยัน"; return; }
+  const num = id => { const x=$(id).value.trim(); return x===""?null:(+x); };
+  const body = reset
+    ? {ym:curSummary.ym, total:null,found:null,notfound:null,error:null,cases:null,note:"",code}
+    : {ym:curSummary.ym, total:num("#adjTotal"),found:num("#adjFound"),notfound:num("#adjNotfound"),
+       error:num("#adjError"),cases:num("#adjCases"),note:$("#adjSumNote").value.trim(),code};
+  const r = await api("/api/admin/summary/adjust",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
+  if(r && r.error){ $("#adjSumMsg").textContent="✕ "+r.error; return; }
+  $("#summaryAdjModal").classList.add("hidden");
+  loadReports($("#monthSel").value||undefined);
 }
-$("#btnStep1").onclick = ()=>{
-  const v = ($("#cfgId").value||"").trim();
-  if(!v){ alert("กรุณาระบุคอลัมน์เลขบัตร"); return; }
-  setStep(2);
-};
-$("#btnStep2").onclick = ()=>{
-  const v = ($("#cfgOut").value||"").trim();
-  if(!v){ alert("กรุณาระบุคอลัมน์เขียนผล"); return; }
-  setStep(3);
-};
+$("#btnAdjSumSave").onclick = ()=>saveSummaryAdjust(false);
+$("#btnAdjSumReset").onclick = ()=>saveSummaryAdjust(true);
+
+/* ---------- upload — ตรวจจับคอลัมน์เลขบัตรอัตโนมัติ (ไม่มีขั้นตอนบังคับ) ---------- */
 
 /* ---------- queue + upload ---------- */
 async function loadQueue(){
-  setStep(1);
   const q = await api("/api/queue");
   const el = $("#queueList");
   if(!q || !q.length){
@@ -185,7 +190,8 @@ async function loadQueue(){
     $("#btnStart").disabled = true;
     return;
   }
-  $("#btnStart").disabled = false;
+  // มีไฟล์ในคิว — เปิดปุ่มได้ ยกเว้นเพิ่งกดเริ่มไปแล้ว (ค้างสีเทาจนกว่าจะเริ่มงานชิ้นใหม่)
+  $("#btnStart").disabled = runStarted;
   renderQueue(q);
 }
 function renderQueue(q){
@@ -203,64 +209,79 @@ function renderQueue(q){
   });
 }
 function uploadFile(file){
-  if(currentStep<3){ alert("กรุณาทำขั้นตอนที่ 1-2 ก่อน"); return; }
   if(!file.name.toLowerCase().endsWith(".xlsx")){ $("#uploadMsg").textContent="ต้องเป็นไฟล์ .xlsx"; return; }
   const fd = new FormData();
   fd.append("file", file);
-  fd.append("id_col", $("#cfgId").value||"B");
-  fd.append("out_col", $("#cfgOut").value||"F");
+  const idOverride = ($("#cfgId").value||"").trim();
+  const outOverride = ($("#cfgOut").value||"").trim();
+  if(idOverride) fd.append("id_col", idOverride);      // เว้นว่าง = ตรวจอัตโนมัติที่ฝั่งเซิร์ฟเวอร์
+  if(outOverride) fd.append("out_col", outOverride);
   fd.append("no_year", $("#cfgNoYear").checked?"true":"false");
   if($("#cfgStart").value) fd.append("start_row",$("#cfgStart").value);
   if($("#cfgEnd").value) fd.append("end_row",$("#cfgEnd").value);
-  $("#uploadMsg").textContent = "กำลังอัปโหลด...";
+  $("#uploadMsg").textContent = "กำลังอัปโหลดและตรวจหาคอลัมน์เลขบัตร...";
   fetch("/api/upload",{method:"POST",body:fd}).then(r=>r.json()).then(d=>{
     if(d.error){ $("#uploadMsg").textContent = "✕ "+d.error; }
     else {
-      $("#uploadMsg").textContent = `✓ เพิ่มแล้ว (${d.rows??"?"} แถว)`;
+      const j = d.job || {};
+      let msg = `✓ เพิ่มแล้ว (${d.rows??"?"} แถว)`;
+      if(d.source==="learned"){
+        msg += ` · 🧠 จำรูปแบบไฟล์นี้ได้ → เลขบัตรคอลัมน์ ${j.id_col} · เขียนผล ${j.out_col}`;
+      } else if(d.source==="detected"){
+        const det = d.detected||{};
+        msg += ` · ตรวจพบเลขบัตรคอลัมน์ ${j.id_col} (เลข 13 หลัก ${det.id_count??"?"} รายการ) → เขียนผล ${j.out_col} · จดจำรูปแบบไว้แล้ว`;
+      } else {
+        msg += ` · เลขบัตรคอลัมน์ ${j.id_col} → เขียนผล ${j.out_col}`;
+      }
+      $("#uploadMsg").textContent = msg;
+      runStarted = false;   // เพิ่มไฟล์ใหม่ = เริ่มงานชิ้นใหม่ได้ → เปิดปุ่มเริ่มค้นหา
       $("#btnStart").disabled = false;
       loadQueue();
     }
   }).catch(()=>$("#uploadMsg").textContent="อัปโหลดล้มเหลว");
 }
 const dz = $("#dropzone");
-dz.onclick = ()=>{ if(currentStep>=3) $("#fileInput").click(); };
+dz.onclick = ()=> $("#fileInput").click();
 $("#fileInput").onchange = e=>{ if(e.target.files[0]) uploadFile(e.target.files[0]); };
-["dragover","dragenter"].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault(); if(currentStep>=3) dz.classList.add("drag");}));
+["dragover","dragenter"].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault(); dz.classList.add("drag");}));
 ["dragleave","drop"].forEach(ev=>dz.addEventListener(ev,e=>{e.preventDefault();dz.classList.remove("drag");}));
-dz.addEventListener("drop",e=>{ if(currentStep>=3 && e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]); });
+dz.addEventListener("drop",e=>{ if(e.dataTransfer.files[0]) uploadFile(e.dataTransfer.files[0]); });
 $("#btnClearQ").onclick = async()=>{ if(confirm("ล้างคิวทั้งหมด?")){ await api("/api/queue/clear",{method:"POST"}); loadQueue(); } };
+$("#btnReset").onclick = async()=>{
+  if($("#btnReset").disabled) return;   // กันกดซ้ำระหว่างกำลังทำงาน
+  if(!confirm("เริ่มรอบใหม่: ล้างคิวและไฟล์ที่อัปโหลดค้างไว้ เพื่อให้พร้อมรับไฟล์ใหม่\n\n(ประวัติการค้นทั้งหมดยังถูกเก็บไว้เหมือนเดิม ไม่ถูกลบ)")) return;
+  $("#btnReset").disabled = true;
+  try {
+    const r = await api("/api/run/reset",{method:"POST"});
+    if(r && r.error){ alert("✕ "+r.error); return; }
+    $("#uploadMsg").textContent = `✓ พร้อมรับไฟล์ใหม่แล้ว (ลบไฟล์ค้าง ${r.uploads_removed||0} ไฟล์ · ประวัติยังอยู่ครบ)`;
+    const sa = $("#saveAlert"); if(sa){ sa.classList.add("hidden"); }
+    runStarted = false;   // เริ่มรอบใหม่ = พร้อมเริ่มงานชิ้นใหม่ → เปิดปุ่มเริ่มค้นหา
+  } finally {
+    $("#btnReset").disabled = false;
+    loadQueue();
+  }
+};
+let runStarted = false;   // กดเริ่มค้นหาไปแล้ว → ปุ่มเทา/กดไม่ได้ จนกว่าจะเริ่มงานชิ้นใหม่
 $("#btnStart").onclick = async()=>{
+  if($("#btnStart").disabled) return;
+  $("#btnStart").disabled = true;   // ปิดปุ่มทันทีที่กด (กันกดซ้ำ + ขึ้นสีเทา)
   const r = await api("/api/run/start",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({account:$("#acctInput").value})});
-  if(r && r.error) alert(r.error);
+    body:JSON.stringify({account:$("#acctInput").value, step_mode:$("#cfgStepMode").checked})});
+  if(r && r.error){
+    alert(r.error);
+    $("#btnStart").disabled = false;   // เริ่มไม่สำเร็จ → เปิดปุ่มคืน
+    return;
+  }
+  runStarted = true;   // เริ่มงานแล้ว — ค้างสีเทาจนกว่าจะเพิ่มไฟล์ใหม่/เริ่มรอบใหม่
 };
 
 /* ---------- run control ---------- */
 $("#btnConfirmLogin").onclick = ()=>api("/api/run/confirm-login",{method:"POST"});
 $("#btnStop").onclick = ()=>{ if(confirm("หยุดการทำงาน?")) api("/api/run/stop",{method:"POST"}); };
-
-/* ---------- search speed slider ---------- */
-const SPEED_LABELS = {1:"ช้าสุด",2:"ช้า",3:"ปกติ",4:"เร็ว",5:"เร็วสุด"};
-function renderSpeed(v){
-  if($("#speedText")) $("#speedText").textContent = (SPEED_LABELS[v]||"") + ` (${v}/5)`;
-}
-async function loadSpeed(){
-  const s = await api("/api/settings");
-  if(!s) return;
-  const v = s.search_speed || 2;
-  if($("#cfgSpeed")) $("#cfgSpeed").value = v;
-  renderSpeed(v);
-}
-let _speedTimer = null;
-if($("#cfgSpeed")) $("#cfgSpeed").addEventListener("input", e=>{
-  const v = +e.target.value;
-  renderSpeed(v);
-  clearTimeout(_speedTimer);
-  _speedTimer = setTimeout(()=>{
-    api("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},
-      body:JSON.stringify({search_speed:v})});
-  }, 250);
-});
+$("#btnNextStep").onclick = ()=>api("/api/run/step",{method:"POST"});
+$("#btnAutoMode").onclick = ()=>api("/api/run/auto",{method:"POST"});
+$("#btnCloseBrowser").onclick = ()=>api("/api/run/close-browser",{method:"POST"});
 
 let lastState = "idle";
 let realtimeTick = 0;
@@ -268,6 +289,7 @@ async function poll(){
   const s = await api("/api/status");
   if(s){
     updateBanner(s);
+    updateSaveAlert(s);
     if(["done","stopped","error"].includes(s.state) && lastState==="running"){
       loadDashboard();
       refreshQueueButtons();
@@ -287,18 +309,45 @@ async function poll(){
   }
   setTimeout(poll, 1200);
 }
+function updateSaveAlert(s){
+  const el = $("#saveAlert");
+  if(!el) return;
+  if(s.save_error){
+    el.style.cssText = "background:rgba(239,68,68,.14);color:#fca5a5;padding:12px 15px;border-radius:10px;margin-bottom:16px;border:1px solid rgba(239,68,68,.45);font-size:13px;line-height:1.7";
+    el.innerHTML = "⛔ <b>บันทึกผลลงไฟล์ไม่สำเร็จ</b><br>"+esc(s.save_error);
+    el.classList.remove("hidden");
+  } else if(s.save_warning){
+    el.style.cssText = "background:rgba(245,158,11,.12);color:#fcd9a3;padding:12px 15px;border-radius:10px;margin-bottom:16px;border:1px solid rgba(245,158,11,.4);font-size:13px;line-height:1.7";
+    el.innerHTML = "⚠ <b>คำเตือนการบันทึกไฟล์</b><br>"+esc(s.save_warning);
+    el.classList.remove("hidden");
+  } else {
+    el.classList.add("hidden");
+    el.innerHTML = "";
+  }
+}
 function updateBanner(s){
   const banner = $("#runBanner");
   const busy = ["launching","awaiting_login","running"].includes(s.state);
-  banner.classList.toggle("hidden", !busy && s.state==="idle");
-  if(!busy && s.state==="idle"){ return; }
+  const visible = busy || s.browser_open || ["done","stopped","error"].includes(s.state);
+  banner.classList.toggle("hidden", !visible);
+  if(!visible){ return; }
   const names = {launching:"กำลังเปิดเบราว์เซอร์",awaiting_login:"รอยืนยัน login",running:"กำลังค้นหา",done:"เสร็จสมบูรณ์",stopped:"หยุดแล้ว",error:"ผิดพลาด"};
-  $("#rbState").textContent = names[s.state]||s.state;
-  $("#rbMsg").textContent = s.message||"";
+  $("#rbState").textContent = (names[s.state]||s.state) + (s.step_mode ? " · ทีละขั้น" : "");
+  // โหมดทีละขั้น: เน้นแสดงขั้นปัจจุบัน
+  if(s.awaiting_step && s.current_step){
+    $("#rbMsg").textContent = "⏸ รอกด 'ทำขั้นต่อไป': " + s.current_step;
+  } else if(s.step_mode && s.current_step && s.state==="running"){
+    $("#rbMsg").textContent = "▶ " + s.current_step;
+  } else {
+    $("#rbMsg").textContent = s.message||"";
+  }
   $("#rbBar").style.width = (s.percent||0)+"%";
   $("#rbNum").textContent = `${s.processed||0}/${s.total_rows||0}`;
   $("#btnConfirmLogin").classList.toggle("hidden", s.state!=="awaiting_login");
+  $("#btnNextStep").classList.toggle("hidden", !s.awaiting_step);
+  $("#btnAutoMode").classList.toggle("hidden", !(s.step_mode && busy));
   $("#btnStop").classList.toggle("hidden", !busy);
+  $("#btnCloseBrowser").classList.toggle("hidden", !s.browser_open);
   if(s.account) $("#sideAccount").textContent = "👤 "+maskName(s.account);
   if(s.log){ const lg=$("#liveLog"); lg.textContent=s.log.join("\n"); lg.scrollTop=lg.scrollHeight; }
 }
@@ -351,6 +400,9 @@ async function loadSettings(){
   $("#setAccount").value = s.account||"";
   $("#setBind").value = s.bind_host||"127.0.0.1";
   $("#setPort").value = s.port||8770;
+  if($("#setUpdateUrl")) $("#setUpdateUrl").value = s.update_url||"";
+  if($("#curVersion")) $("#curVersion").textContent = s.version||"—";
+  if(s.version) $("#sideVersion").textContent = "v"+s.version;
   if(ME.role==="super_admin"){
     const cs = await api("/api/action-code/state");
     $("#codeState").innerHTML = (cs && cs.has_code)
@@ -379,8 +431,9 @@ $("#btnClearAll").onclick = async ()=>{
   loadDashboard();
 };
 $("#btnSaveSettings").onclick = async()=>{
-  const r = await api("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({display_name:$("#setDisplayName").value,account:$("#setAccount").value,bind_host:$("#setBind").value,port:+$("#setPort").value})});
+  const body = {display_name:$("#setDisplayName").value,account:$("#setAccount").value,bind_host:$("#setBind").value,port:+$("#setPort").value};
+  if(ME.role==="super_admin" && $("#setUpdateUrl")) body.update_url = $("#setUpdateUrl").value;
+  const r = await api("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   if(r){
     $("#setMsg").textContent = "✓ บันทึกแล้ว (พอร์ต/เครือข่ายมีผลเมื่อเปิดโปรแกรมใหม่)";
     if($("#setDisplayName").value) $("#sideAccount").textContent = "👤 "+$("#setDisplayName").value;
@@ -388,6 +441,54 @@ $("#btnSaveSettings").onclick = async()=>{
     $("#setMsg").textContent = "ล้มเหลว";
   }
 };
+$("#btnCheckUpdate").onclick = async()=>{
+  $("#updateMsg").textContent = "กำลังตรวจสอบ...";
+  const v = await api("/api/version");
+  if(!v){ $("#updateMsg").textContent = "✕ ตรวจสอบไม่ได้"; return; }
+  if($("#curVersion")) $("#curVersion").textContent = v.version||"—";
+  if(!v.checked){
+    $("#updateMsg").innerHTML = v.error
+      ? "⚠ ตรวจสอบออนไลน์ไม่ได้ ("+esc(v.error)+")"
+      : "ยังไม่ได้ตั้ง URL ตรวจสอบอัปเดต (Super Admin ตั้งได้ด้านล่าง)";
+    return;
+  }
+  if($("#btnDoUpdate")) $("#btnDoUpdate").classList.toggle("hidden", !v.update_available);
+  if(v.update_available){
+    const link = v.download_url ? ` — <a class="link" href="${esc(v.download_url)}" target="_blank">ดาวน์โหลดเอง</a>` : "";
+    $("#updateMsg").innerHTML = `🎉 มีเวอร์ชันใหม่ <b>v${esc(v.latest)}</b> — กด "อัปเดตเดี๋ยวนี้"${link}`+(v.notes?`<div class="muted" style="font-size:12px">${esc(v.notes)}</div>`:"");
+  } else {
+    $("#updateMsg").textContent = "✓ ใช้เวอร์ชันล่าสุดอยู่แล้ว (v"+(v.version||"")+")";
+  }
+};
+
+/* ---------- อัปเดตออนไลน์ในตัว (ดาวน์โหลด+ติดตั้งเอง) ---------- */
+let _updating = false;
+async function doOnlineUpdate(){
+  if(_updating) return;
+  if(!confirm("อัปเดตโปรแกรมออนไลน์เดี๋ยวนี้?\n\nระบบจะดาวน์โหลดและติดตั้งเวอร์ชันใหม่ให้อัตโนมัติ\n(บัญชี/ประวัติ/การตั้งค่าเดิมอยู่ครบ)\n\nเสร็จแล้วให้ปิดโปรแกรมแล้วเปิดใหม่")) return;
+  _updating = true;
+  const btns = [$("#btnDoUpdate"), $("#unUpdate")].filter(Boolean);
+  btns.forEach(b=>b.disabled=true);
+  if($("#updateMsg")) $("#updateMsg").textContent = "⏳ กำลังดาวน์โหลดและติดตั้งอัปเดต...";
+  const r = await api("/api/update/apply",{method:"POST"});
+  _updating = false;
+  btns.forEach(b=>b.disabled=false);
+  if(!r || r.error){
+    const m = "✕ "+((r&&r.error)||"อัปเดตไม่สำเร็จ");
+    if($("#updateMsg")) $("#updateMsg").textContent = m;
+    alert(m);
+    return;
+  }
+  const un = $("#updateNotify"); if(un) un.classList.add("hidden");
+  if(r.restarting){
+    if($("#updateMsg")) $("#updateMsg").textContent = `✓ อัปเดตเป็น v${r.version} — กำลังรีสตาร์ทโปรแกรม...`;
+    alert(`✓ อัปเดตเป็นเวอร์ชัน ${r.version} สำเร็จ!\n\nโปรแกรมกำลังรีสตาร์ทเองอัตโนมัติ — รอสักครู่หน้าต่างจะเปิดใหม่`);
+  } else {
+    if($("#updateMsg")) $("#updateMsg").textContent = `✓ อัปเดตเป็น v${r.version} แล้ว`;
+    alert(`✓ อัปเดตเป็นเวอร์ชัน ${r.version} สำเร็จ!\n\nกรุณาปิดโปรแกรมแล้วเปิดใหม่ เพื่อใช้เวอร์ชันใหม่`);
+  }
+}
+if($("#btnDoUpdate")) $("#btnDoUpdate").onclick = doOnlineUpdate;
 $("#btnChangePw").onclick = async()=>{
   const r = await api("/api/password",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({current:$("#pwCur").value,new:$("#pwNew").value})});
@@ -800,8 +901,25 @@ function drawDonut(el, segs){
     <div class="legend" style="flex:1">${legend}</div></div>`;
 }
 
-/* ---------- init ---------- */
-loadMe().then(()=>{
-  loadDashboard();
-  poll();
-});
+/* ---------- แจ้งเตือนมีเวอร์ชันใหม่อัตโนมัติ (กดอัปเดตเอง) ---------- */
+async function checkUpdateNotify(){
+  const el = $("#updateNotify"); if(!el) return;
+  let v; try { v = await api("/api/version"); } catch(e){ return; }
+  if(!v || !v.update_available || !v.latest) return;
+  if(localStorage.getItem("crimesDismissUpdate") === v.latest) return;   // เคยปิดแจ้งเตือนเวอร์ชันนี้แล้ว
+  const link = v.download_url ? `<a class="link" href="${esc(v.download_url)}" target="_blank">ดาวน์โหลดเอง</a>` : "";
+  const notes = v.notes ? `<span class="muted" style="flex:1;min-width:120px">${esc(v.notes)}</span>` : `<span style="flex:1"></span>`;
+  el.style.cssText = "background:linear-gradient(135deg,rgba(34,227,154,.14),rgba(0,229,255,.08));border:1px solid rgba(34,227,154,.45);color:#c8ffe6;padding:12px 16px;border-radius:10px;margin-bottom:16px;display:flex;align-items:center;gap:12px;flex-wrap:wrap;font-size:13.5px";
+  el.innerHTML = `🎉 <b>มีเวอร์ชันใหม่ v${esc(v.latest)}</b> (ปัจจุบัน v${esc(v.version||"")})${notes}`+
+    `<button class="btn-primary btn-sm" id="unUpdate" style="width:auto;margin:0;padding:6px 14px">⬇ อัปเดตเดี๋ยวนี้</button>${link}`+
+    `<button class="btn-ghost btn-sm" id="unDismiss">ปิด</button>`;
+  el.classList.remove("hidden");
+  const u = $("#unUpdate"); if(u) u.onclick = doOnlineUpdate;
+  const d = $("#unDismiss");
+  if(d) d.onclick = ()=>{ localStorage.setItem("crimesDismissUpdate", v.latest); el.classList.add("hidden"); };
+}
+
+/* ---------- init (auth-controlled) ---------- */
+let __booted=false;
+function bootApp(){ if(__booted) return; __booted=true; loadMe().then(()=>{ loadDashboard(); poll(); checkUpdateNotify(); }); }
+

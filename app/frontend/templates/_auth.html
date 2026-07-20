@@ -1,0 +1,57 @@
+<div id="screen-auth" class="hidden" style="display:grid;place-items:center;min-height:100vh;background:radial-gradient(900px 500px at 50% -10%,rgba(138,43,226,.16),transparent),var(--bg)">
+  <div class="login-card">
+    <div class="brand">
+      <div class="brand-mark">
+        <svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-label="CRIMES AUTO">
+          <defs><linearGradient id="lgAuth" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00e5ff"/><stop offset=".52" stop-color="#8a2be2"/><stop offset="1" stop-color="#ff2d95"/></linearGradient></defs>
+          <path d="M16 2l11.5 4.2v7.8c0 7.2-4.8 12.9-11.5 15.6C9.3 26.9 4.5 21.2 4.5 14V6.2z" fill="url(#lgAuth)" fill-opacity=".13" stroke="url(#lgAuth)" stroke-width="1.4"/>
+          <g fill="none" stroke="url(#lgAuth)" stroke-width="1" stroke-linecap="round">
+            <path d="M10.8 13.8a5.2 5.2 0 0 1 10.4 0v1.4"/>
+            <path d="M12.8 13.8a3.2 3.2 0 0 1 6.4 0v2.4"/>
+            <path d="M14.8 13.8a1.2 1.2 0 0 1 2.4 0v3.2"/>
+            <path d="M11 16.6c.4 2.3 1.5 4 2.9 5.3"/>
+          </g>
+          <circle cx="20.4" cy="18.9" r="4.4" fill="var(--bg)" stroke="url(#lgAuth)" stroke-width="1.5"/>
+          <path d="M18 18.9a2.4 2.4 0 0 1 4.8 0" fill="none" stroke="url(#lgAuth)" stroke-width=".8" stroke-linecap="round" opacity=".8"/>
+          <line x1="23.7" y1="22.2" x2="27.4" y2="25.8" stroke="url(#lgAuth)" stroke-width="1.9" stroke-linecap="round"/>
+        </svg>
+      </div>
+      <div>
+        <div class="brand-title">CRIMES AUTO</div>
+        <div class="brand-sub">ระบบค้นประวัติอัตโนมัติ</div>
+      </div>
+    </div>
+    <div id="authLoginBox">
+      <h2>เข้าสู่ระบบ</h2>
+      <form id="authLoginForm" autocomplete="on">
+        <input id="authLoginUser" class="field" placeholder="ชื่อผู้ใช้" autocomplete="username" required>
+        <div class="pw-wrap">
+          <input id="authLoginPw" class="field" type="password" placeholder="รหัสผ่าน" autocomplete="current-password" required>
+          <button type="button" class="pw-eye" data-target="authLoginPw" tabindex="-1" title="ดู/ซ่อนรหัสผ่าน">👁</button>
+        </div>
+        <label class="remember-row"><input id="authRemember" type="checkbox"> <span>จดจำการเข้าใช้งานบนเครื่องนี้ (คงล็อกอินไว้ 30 วัน)</span></label>
+        <div id="authLoginErr" class="err" style="display:none"></div>
+        <button class="btn-primary" type="submit">เข้าสู่ระบบ</button>
+      </form>
+    </div>
+    <div id="authSetupBox" class="hidden">
+      <h2>สร้างบัญชี Super Admin</h2>
+      <p class="muted">สร้างบัญชีผู้ดูแลระบบคนแรก</p>
+      <form id="authSetupForm" autocomplete="on">
+        <input id="suUser" class="field" placeholder="ชื่อผู้ใช้ (≥ 3 ตัว)" required>
+        <input id="suName" class="field" placeholder="ชื่อที่แสดง (เช่น User Name)">
+        <div class="pw-wrap">
+          <input id="suPw" class="field" type="password" placeholder="รหัสผ่าน (≥ 6 ตัว)" required>
+          <button type="button" class="pw-eye" data-target="suPw" tabindex="-1" title="ดู/ซ่อนรหัสผ่าน">👁</button>
+        </div>
+        <div class="pw-wrap">
+          <input id="suPw2" class="field" type="password" placeholder="ยืนยันรหัสผ่าน" required>
+          <button type="button" class="pw-eye" data-target="suPw2" tabindex="-1" title="ดู/ซ่อนรหัสผ่าน">👁</button>
+        </div>
+        <div id="authSetupErr" class="err" style="display:none"></div>
+        <button class="btn-primary" type="submit">สร้างบัญชี Super Admin</button>
+      </form>
+    </div>
+    <div class="login-foot">🔒 ข้อมูลทั้งหมดเก็บในเครื่องนี้เท่านั้น</div>
+  </div>
+</div>
