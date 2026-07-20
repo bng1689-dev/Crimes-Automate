@@ -14,6 +14,10 @@ def _default_config():
         "bind_host": "127.0.0.1",
         "port": 8770,
         "search_speed": 2,   # ระดับความเร็วการค้น 1(ช้าสุด)–5(เร็วสุด)
+        # URL ตรวจสอบเวอร์ชันล่าสุด (ไฟล์ manifest .json) — ตั้งค่าเริ่มต้นไว้ให้เลย
+        # ใช้ repo สาธารณะแยกสำหรับปล่อยอัปเดต (repo ซอร์สหลักเป็น private เลยดึง raw ไม่ได้)
+        # ให้ตรงกับที่ manifest ชี้ไฟล์ .zip ไว้ (bng1689-dev/crimes-updates)
+        "update_url": "https://raw.githubusercontent.com/bng1689-dev/crimes-updates/main/update-manifest.json",
     }
 
 
