@@ -18,16 +18,28 @@ def _default_config():
 
 
 def load_config():
-    if CONFIG_PATH.exists():
+    existed = CONFIG_PATH.exists()
+    if existed:
         try:
             cfg = json.loads(CONFIG_PATH.read_text(encoding="utf-8"))
         except Exception:
-            cfg = _default_config()
+            cfg, existed = _default_config(), False
     else:
         cfg = _default_config()
     base = _default_config()
+    changed = False
     for k, v in base.items():
-        cfg.setdefault(k, v)
+        if k not in cfg:
+            cfg[k] = v
+            changed = True
+    # persist ทันทีเมื่อสร้างไฟล์ครั้งแรก/เติมคีย์ที่ขาด — สำคัญมากกับ secret_key
+    # ซึ่งใช้เป็นทั้ง Flask session key และ salt แฮชเลขบัตร (db._id_salt): ต้องคงที่
+    # ข้ามการรีสตาร์ท ไม่งั้น session หลุดทุกครั้งที่เปิดใหม่ และ hash เลขบัตรไม่ตรงกัน
+    if not existed or changed:
+        try:
+            save_config(cfg)
+        except Exception:
+            pass
     return cfg
 
 
