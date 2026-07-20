@@ -92,6 +92,21 @@ def current_user():
     return None
 
 
+def _client_ip():
+    fwd = request.headers.get("X-Forwarded-For", "")
+    return (fwd.split(",")[0].strip() if fwd else request.remote_addr) or ""
+
+
+def _audit(action, detail="", username=None):
+    """บันทึก audit — ใช้ผู้ใช้ปัจจุบันใน session เว้นแต่ส่ง username มาเอง (เช่น login ล้มเหลว)"""
+    db.log_audit(
+        action, detail,
+        user_id=session.get("user_id") or 0,
+        username=username if username is not None else (session.get("username") or ""),
+        ip=_client_ip(),
+    )
+
+
 @app.after_request
 def no_cache(resp):
     resp.headers["Cache-Control"] = "no-store"
@@ -175,6 +190,7 @@ def api_login():
     pw = data.get("password", "")
     user = db.verify_user(username, pw)
     if not user:
+        _audit("login_failed", f"username={username}", username=username)
         return jsonify({"error": "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"}), 401
     session["user_id"] = user["id"]
     session["username"] = user["username"]
@@ -182,6 +198,7 @@ def api_login():
     session["display_name"] = user["display_name"]
     # จดจำการเข้าใช้งาน CRIMES AUTO ถ้าผู้ใช้เลือก (คงล็อกอินได้นานตาม permanent_session_lifetime)
     session.permanent = bool(data.get("remember"))
+    _audit("login", f"role={user['role']}")
     return jsonify({"ok": True})
 
 
@@ -206,11 +223,13 @@ def api_setup():
     session["role"] = "super_admin"
     session["display_name"] = display
     session.permanent = False
+    _audit("setup_superadmin", f"username={username}")
     return jsonify({"ok": True})
 
 
 @app.route("/api/logout", methods=["POST"])
 def api_logout():
+    _audit("logout")
     session.clear()
     return jsonify({"ok": True})
 
@@ -240,6 +259,7 @@ def api_set_action_code():
     if code and len(code) < 4:
         return jsonify({"error": "รหัสอย่างน้อย 4 ตัว"}), 400
     db.set_action_code(code)
+    _audit("set_action_code", "cleared" if not code else "updated")
     return jsonify({"ok": True, "has_code": db.has_action_code()})
 
 
@@ -254,6 +274,7 @@ def api_clear_searches():
     else:
         db.clear_search_history(user_id=session.get("user_id"))
         scope = "self"
+    _audit("clear_searches", f"scope={scope}")
     return jsonify({"ok": True, "scope": scope})
 
 
@@ -274,6 +295,7 @@ def api_clear_all():
             removed += 1
         except OSError:
             pass
+    _audit("clear_all", f"uploads_removed={removed}")
     return jsonify({"ok": True, "uploads_removed": removed})
 
 
@@ -821,6 +843,7 @@ def api_update_apply():
             return jsonify({"error": f"อัปเดตไม่สำเร็จ: {str(e)[:180]}"}), 500
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
+        _audit("update_apply", f"{config.APP_VERSION} -> {new_ver}")
         # รีสตาร์ทอัตโนมัติ (ถ้ารันเป็นแอปเดสก์ท็อป) — หน่วง 1.5 วิให้ response ส่งถึงเบราว์เซอร์ก่อน
         restarting = callable(RESTART_HOOK)
         if restarting:
@@ -901,6 +924,7 @@ def api_admin_member_create():
         role = "member"
     try:
         uid = db.create_user(username, password, display_name=display_name, role=role)
+        _audit("member_create", f"username={username} role={role} id={uid}")
         return jsonify({"ok": True, "id": uid})
     except Exception as e:
         if "UNIQUE" in str(e):
@@ -932,11 +956,15 @@ def api_admin_member_update(uid):
         fields["rate_per_name"] = float(v) if v is not None and v != "" else None
     if fields:
         db.update_user(uid, **fields)
+    pw_changed = False
     if "password" in data and data["password"]:
         pw = data["password"]
         if len(pw) < 6:
             return jsonify({"error": "รหัสผ่านอย่างน้อย 6 ตัว"}), 400
         db.change_user_password(uid, pw)
+        pw_changed = True
+    changed = sorted(set(fields.keys()) | ({"password"} if pw_changed else set()))
+    _audit("member_update", f"id={uid} fields={','.join(changed) or 'none'}")
     return jsonify({"ok": True})
 
 
@@ -951,7 +979,23 @@ def api_admin_member_delete(uid):
     if target["role"] == "super_admin" and db.count_super_admins(exclude_id=uid) == 0:
         return jsonify({"error": "ลบไม่ได้ — ต้องมี Super Admin อย่างน้อย 1 คน"}), 400
     db.delete_user(uid)
+    _audit("member_delete", f"id={uid} username={target['username']}")
     return jsonify({"ok": True})
+
+
+@app.route("/api/admin/audit")
+@admin_required
+def api_admin_audit():
+    """บันทึกการตรวจสอบ (audit log) — เหตุการณ์สำคัญด้านความปลอดภัย/การจัดการ (Super Admin)"""
+    try:
+        limit = min(max(int(request.args.get("limit", 200)), 1), 1000)
+    except (TypeError, ValueError):
+        limit = 200
+    try:
+        offset = max(int(request.args.get("offset", 0)), 0)
+    except (TypeError, ValueError):
+        offset = 0
+    return jsonify({"entries": db.get_audit_log(limit=limit, offset=offset)})
 
 
 # ---------------- API: admin — billing ----------------
