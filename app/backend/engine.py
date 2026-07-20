@@ -1038,6 +1038,17 @@ def _process_row(page, ws, row, id_col, out_col, no_year):
         return "ok", "ไม่พบคดี"
 
 
+# ข้อความบ่งชี้ว่าเป็นข้อผิดพลาด 'ถาวร' — retry ไปก็ไม่หาย จึงไม่ควรเสียรอบยิงเว็บซ้ำ
+_PERMANENT_ERROR_HINTS = ("เปลี่ยนไป", "อัปเดต selector", "ใช้ไม่ได้")
+
+
+def is_retryable_error(msg):
+    """คืน False ถ้า error เป็นชนิดถาวร (เว็บเปลี่ยน DOM / เลขบัตรใช้ไม่ได้) ที่ retry แล้วก็ไม่สำเร็จ
+    คืน True สำหรับข้อผิดพลาดชั่วคราว (timeout, โหลดหน้าไม่ทัน ฯลฯ) ที่ควรลองใหม่"""
+    m = str(msg or "")
+    return not any(h in m for h in _PERMANENT_ERROR_HINTS)
+
+
 def process_file(page, job):
     xlsx = Path(job["path"]).resolve()
     if not xlsx.exists():
@@ -1142,7 +1153,7 @@ def process_file(page, job):
             shot = capture_diagnostics(page, f"row{row}")
             if shot:
                 print(f"  (บันทึกหน้าจอ/HTML ไว้ที่ {shot})")
-            error_rows.append(row)
+            error_rows.append((row, err_msg))
             save_workbook(wb, xlsx)
             sleep_range(2, 4)
 
@@ -1153,11 +1164,15 @@ def process_file(page, job):
 
     save_workbook(wb, xlsx)
 
-    # Retry pass for errored rows
+    # Retry pass — เฉพาะ error ชั่วคราว (ข้าม error ถาวร เช่นเว็บเปลี่ยน DOM เพื่อไม่เสียรอบยิงเว็บ)
     if error_rows:
-        print(f"\n--- รอบ retry — {len(error_rows)} แถว ---")
+        retry_rows = [r for (r, m) in error_rows if is_retryable_error(m)]
+        permanent = [r for (r, m) in error_rows if not is_retryable_error(m)]
+        if permanent:
+            print(f"[!] ข้าม retry {len(permanent)} แถวที่เป็นข้อผิดพลาดถาวร (คงผลเดิมไว้): {permanent}")
+        print(f"\n--- รอบ retry — {len(retry_rows)} แถว ---")
         still_error = []
-        for r in error_rows:
+        for r in retry_rows:
             ws.cell(row=r, column=out_col).value = None
             print(f"[{r}] retry", end=" ... ", flush=True)
             try:

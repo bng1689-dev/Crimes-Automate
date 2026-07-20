@@ -119,6 +119,20 @@ def test_read_header_signature_stable(tmp_path):
     assert headers.get("B") == "เลขบัตรประชาชน"
 
 
+# ---------------- is_retryable_error (#7) ----------------
+def test_is_retryable_error_transient_true():
+    assert engine.is_retryable_error("ERROR: Timeout 20000ms exceeded") is True
+    assert engine.is_retryable_error("ERROR: net::ERR_CONNECTION_RESET") is True
+    assert engine.is_retryable_error("") is True
+
+
+def test_is_retryable_error_permanent_false():
+    # เว็บเปลี่ยน DOM (self-check ของ #4) และเลขบัตรใช้ไม่ได้ = ถาวร ไม่ต้อง retry
+    assert engine.is_retryable_error("หน้าค้นหา CRIMES เปลี่ยนไป — ไม่พบช่องกรอกเลขบัตร") is False
+    assert engine.is_retryable_error("ERROR: ... อาจต้องอัปเดต selector") is False
+    assert engine.is_retryable_error("ใช้ไม่ได้ '12345'") is False
+
+
 # ---------------- sleep_range (เร่งด้วย factor 0) ----------------
 def test_sleep_range_runs_without_error(monkeypatch):
     monkeypatch.setattr(engine, "DELAY_FACTOR", 0.0)
