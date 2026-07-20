@@ -44,9 +44,9 @@
 ตั้งค่าในโปรแกรม
 --------------------------------------------------
 ** ตั้งค่าเริ่มต้นไว้ให้แล้ว **  ค่า update_url เริ่มต้นถูกตั้งเป็น:
-   https://raw.githubusercontent.com/bng1689-dev/crimes-updates/main/update-manifest.json
+   https://raw.githubusercontent.com/bng1689-dev/C-auto-updates/main/update-manifest.json
    (ทุกเครื่องจะตรวจอัปเดตจาก URL นี้ทันที ไม่ต้องกรอกเอง)
-   เงื่อนไข: ต้องมี repo สาธารณะ  bng1689-dev/crimes-updates  และอัป update-manifest.json ไว้ที่นั่น
+   เงื่อนไข: ต้องมี repo สาธารณะ  bng1689-dev/C-auto-updates  และอัป update-manifest.json ไว้ที่นั่น
    (repo ซอร์สหลักเป็น private จึงดึงผ่าน raw ไม่ได้ — ต้องใช้ repo สาธารณะแยก)
 
 อยากเปลี่ยน URL เอง: เข้า (Super Admin) -> ตั้งค่า -> อัปเดตโปรแกรม -> "URL ตรวจสอบอัปเดต"
