@@ -106,9 +106,14 @@ def init_db():
 
             CREATE TABLE IF NOT EXISTS billing_config (
                 id INTEGER PRIMARY KEY CHECK (id = 1),
-                rate_per_name REAL DEFAULT 7.0
+                rate_per_name REAL DEFAULT 0.0
             );
-            INSERT OR IGNORE INTO billing_config(id, rate_per_name) VALUES(1, 7.0);
+            INSERT OR IGNORE INTO billing_config(id, rate_per_name) VALUES(1, 0.0);
+
+            CREATE TABLE IF NOT EXISTS meta (
+                k TEXT PRIMARY KEY,
+                v TEXT
+            );
 
             CREATE TABLE IF NOT EXISTS teams (
                 id INTEGER PRIMARY KEY AUTOINCREMENT,
@@ -180,6 +185,12 @@ def init_db():
         _maybe_add_column(c, "runs", "user_id", "INTEGER DEFAULT 0")
         _maybe_add_column(c, "users", "rate_per_name", "REAL")
         _maybe_add_column(c, "teams", "rate_per_name", "REAL")
+        # ครั้งเดียว: ย้ายอัตราค่าบริการเริ่มต้นเดิม (7.0) → ค่าเริ่มต้นใหม่ 0 บาท
+        # เฉพาะเครื่องที่ยังไม่เคยตั้งเอง (ยังเป็น 7.0 พอดี) · ตั้งเองไว้แล้วไม่แตะ
+        done = c.execute("SELECT v FROM meta WHERE k='rate_default_zero'").fetchone()
+        if not done:
+            c.execute("UPDATE billing_config SET rate_per_name=0 WHERE id=1 AND rate_per_name=7.0")
+            c.execute("INSERT OR REPLACE INTO meta(k, v) VALUES('rate_default_zero', '1')")
         # ---- ปิดข้อมูลเลขบัตร: เก็บ hash ไว้นับจำนวน + ปิดบังเลขที่เก็บ (ไม่เก็บเลขเต็ม) ----
         _maybe_add_column(c, "searches", "id_hash", "TEXT")
         # แถวเก่าที่ยังไม่ปิดบัง (id_hash ว่าง) → คำนวณ hash จากเลขเต็มเดิม แล้วปิดบังเลขทันที
@@ -377,7 +388,7 @@ def clear_all_data():
 def get_billing_rate():
     with get_conn() as c:
         r = c.execute("SELECT rate_per_name FROM billing_config WHERE id=1").fetchone()
-    return r["rate_per_name"] if r else 7.0
+    return r["rate_per_name"] if r else 0.0
 
 
 def set_billing_rate(rate):
