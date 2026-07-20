@@ -481,6 +481,10 @@ class RunManager:
                 self.errors += 1
                 db.log_search(self.account, xlsx.name, row, normalized, "error", 0, msg, user_id=self.current_user_id)
                 self._log(f"[{row}] {db.mask_id(normalized)} → {msg[:60]}")
+                # เก็บหลักฐาน (ภาพ+HTML) ไว้ตรวจว่าเว็บ CRIMES เปลี่ยน DOM หรือไม่
+                shot = engine.capture_diagnostics(page, f"row{row}")
+                if shot:
+                    self._log(f"    (บันทึกหน้าจอ/HTML ไว้ที่ {shot})")
 
             since_save += 1
             if since_save >= 3:
