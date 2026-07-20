@@ -10,6 +10,8 @@
 [CmdletBinding()]
 param(
     [string]$CertSubject = "CN=CRIMES AUTO Code Signing",
+    [int]$CertYears = 10,       # อายุใบรับรองเมื่อสร้างใหม่ (ปี)
+    [switch]$RenewCert,         # บังคับออกใบรับรองใหม่ (ไม่ใช้ใบเดิม) — ใช้ตอนต้องการหมุนใบรับรอง
     [switch]$SkipZip
 )
 $ErrorActionPreference = "Stop"
@@ -65,14 +67,19 @@ Ok "พบ Chromium: $($chromeExe.FullName)"
 
 # ---------- 3) ใบรับรอง self-signed (สร้างครั้งแรก / ใช้ซ้ำถ้ามี) ----------
 Info "3/7 เตรียมใบรับรอง self-signed สำหรับเซ็นโค้ด"
-$cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
-        Where-Object { $_.Subject -eq $CertSubject -and $_.NotAfter -gt (Get-Date) } |
-        Sort-Object NotAfter -Descending | Select-Object -First 1
+$cert = $null
+if (-not $RenewCert) {
+    $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
+            Where-Object { $_.Subject -eq $CertSubject -and $_.NotAfter -gt (Get-Date) } |
+            Sort-Object NotAfter -Descending | Select-Object -First 1
+}
 if (-not $cert) {
     $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $CertSubject `
             -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature `
-            -FriendlyName "CRIMES AUTO Code Signing" -NotAfter (Get-Date).AddYears(5)
-    Ok "สร้างใบรับรองใหม่ (อายุ 5 ปี)  Thumbprint=$($cert.Thumbprint)"
+            -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -KeyExportPolicy Exportable `
+            -FriendlyName "CRIMES AUTO Code Signing" -NotAfter (Get-Date).AddYears($CertYears)
+    Ok ("สร้างใบรับรองใหม่ (อายุ {0} ปี, RSA2048/SHA256)  Thumbprint={1}" -f $CertYears, $cert.Thumbprint)
+    if ($RenewCert) { Warn "หมุนใบรับรองใหม่ — เครื่องปลายทางต้องรัน เชื่อถือใบรับรอง.bat ใหม่เพื่อเชื่อถือใบนี้" }
 } else {
     Ok "ใช้ใบรับรองเดิม  Thumbprint=$($cert.Thumbprint)"
 }

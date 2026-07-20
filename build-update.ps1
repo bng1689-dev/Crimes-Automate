@@ -16,7 +16,9 @@
 #>
 [CmdletBinding()]
 param(
-    [string]$CertSubject = "CN=CRIMES AUTO Code Signing"
+    [string]$CertSubject = "CN=CRIMES AUTO Code Signing",
+    [int]$CertYears = 10,       # อายุใบรับรองเมื่อสร้างใหม่ (ปี)
+    [switch]$RenewCert          # บังคับออกใบรับรองใหม่ (ไม่ใช้ใบเดิม) — ใช้ตอนต้องการหมุนใบรับรอง
 )
 $ErrorActionPreference = "Stop"
 $Root        = $PSScriptRoot
@@ -54,14 +56,18 @@ if (Test-Path $Py) {
 
 # ---------- 2) ใบรับรอง self-signed (ใช้ซ้ำถ้ามี เพื่อให้เป็นลายเซ็นเดียวกับที่ปลายทางเชื่อถือแล้ว) ----------
 Info "2/5 เตรียมใบรับรอง self-signed สำหรับเซ็นโค้ด"
-$cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
-        Where-Object { $_.Subject -eq $CertSubject -and $_.NotAfter -gt (Get-Date) } |
-        Sort-Object NotAfter -Descending | Select-Object -First 1
+$cert = $null
+if (-not $RenewCert) {
+    $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
+            Where-Object { $_.Subject -eq $CertSubject -and $_.NotAfter -gt (Get-Date) } |
+            Sort-Object NotAfter -Descending | Select-Object -First 1
+}
 if (-not $cert) {
     $cert = New-SelfSignedCertificate -Type CodeSigningCert -Subject $CertSubject `
             -CertStoreLocation Cert:\CurrentUser\My -KeyUsage DigitalSignature `
-            -FriendlyName "CRIMES AUTO Code Signing" -NotAfter (Get-Date).AddYears(5)
-    Warn ("สร้างใบรับรองใหม่ (อายุ 5 ปี) Thumbprint={0} — เครื่องปลายทางต้องรัน เชื่อถือใบรับรอง.bat ใหม่" -f $cert.Thumbprint)
+            -KeyAlgorithm RSA -KeyLength 2048 -HashAlgorithm SHA256 -KeyExportPolicy Exportable `
+            -FriendlyName "CRIMES AUTO Code Signing" -NotAfter (Get-Date).AddYears($CertYears)
+    Warn ("สร้างใบรับรองใหม่ (อายุ {0} ปี, RSA2048/SHA256) Thumbprint={1} — เครื่องปลายทางต้องรัน เชื่อถือใบรับรอง.bat ใหม่" -f $CertYears, $cert.Thumbprint)
 } else {
     Ok ("ใช้ใบรับรองเดิม Thumbprint={0}" -f $cert.Thumbprint)
 }
