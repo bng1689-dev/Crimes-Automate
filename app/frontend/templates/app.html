@@ -479,16 +479,16 @@
           <label class="set-row">ชื่อที่แสดงในระบบ (ชื่อเล่น/นามแฝง)
             <input id="setDisplayName" class="field" placeholder="เช่น User Name">
           </label>
-          <label class="set-row">บัญชี CRIMES ผู้ค้น (ค่าเริ่มต้น)
+          <label class="set-row admin-only hidden">บัญชี CRIMES ผู้ค้น (ค่าเริ่มต้น)
             <input id="setAccount" class="field">
           </label>
-          <label class="set-row">การเข้าถึงเครือข่าย
+          <label class="set-row admin-only hidden">การเข้าถึงเครือข่าย
             <select id="setBind" class="field">
               <option value="127.0.0.1">เครื่องนี้เท่านั้น (ปลอดภัยสุด)</option>
               <option value="0.0.0.0">เปิดให้ในวง LAN (ต้องระวัง)</option>
             </select>
           </label>
-          <label class="set-row">พอร์ต <input id="setPort" class="field" type="number"></label>
+          <label class="set-row admin-only hidden">พอร์ต <input id="setPort" class="field" type="number"></label>
           <button class="btn-primary" id="btnSaveSettings">บันทึก</button>
           <div id="setMsg" class="hint"></div>
         </div>

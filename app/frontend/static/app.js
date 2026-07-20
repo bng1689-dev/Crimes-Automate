@@ -431,8 +431,14 @@ $("#btnClearAll").onclick = async ()=>{
   loadDashboard();
 };
 $("#btnSaveSettings").onclick = async()=>{
-  const body = {display_name:$("#setDisplayName").value,account:$("#setAccount").value,bind_host:$("#setBind").value,port:+$("#setPort").value};
-  if(ME.role==="super_admin" && $("#setUpdateUrl")) body.update_url = $("#setUpdateUrl").value;
+  const body = {display_name:$("#setDisplayName").value};
+  // ค่าระดับระบบ (บัญชีเริ่มต้น/เครือข่าย/พอร์ต/URL อัปเดต) — เฉพาะ Super Admin ส่งได้ (ฝั่งเซิร์ฟเวอร์ก็กันซ้ำ)
+  if(ME.role==="super_admin"){
+    body.account = $("#setAccount").value;
+    body.bind_host = $("#setBind").value;
+    body.port = +$("#setPort").value;
+    if($("#setUpdateUrl")) body.update_url = $("#setUpdateUrl").value;
+  }
   const r = await api("/api/settings",{method:"POST",headers:{"Content-Type":"application/json"},body:JSON.stringify(body)});
   if(r){
     $("#setMsg").textContent = "✓ บันทึกแล้ว (พอร์ต/เครือข่ายมีผลเมื่อเปิดโปรแกรมใหม่)";

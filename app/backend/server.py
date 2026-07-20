@@ -257,7 +257,9 @@ def api_queue():
     jobs = engine.load_queue()
     for j in jobs:
         p = Path(j["path"])
-        total = _file_info(p, j.get("id_col", "B"))
+        total = _file_info(p, j.get("id_col", "B"),
+                           start_row=int(j.get("start_row", 2) or 2),
+                           end_row=j.get("end_row"))
         searched = db.count_searched_ids(p.name)
         j["total_rows"] = total or 0
         j["searched"] = searched
@@ -380,18 +382,24 @@ def api_upload():
                     "remembered": bool(learned)})
 
 
-def _file_info(path, id_col):
+def _file_info(path, id_col, start_row=2, end_row=None):
+    # นับจำนวนเลขบัตรในไฟล์แบบเดียวกับที่ worker ค้นจริง (worker._count_rows):
+    # เริ่มที่ start_row (1 ถ้าไฟล์ไม่มีหัวตาราง, 2 ถ้ามี) และหยุดที่ช่องว่างแรก/end_row
     try:
         import openpyxl
         wb = openpyxl.load_workbook(path, read_only=True)
         ws = wb.active
         col = engine.col_letter_to_num(id_col)
         n = 0
-        for r in range(2, ws.max_row + 1):
+        r = int(start_row or 2)
+        while True:
+            if end_row is not None and r > end_row:
+                break
             v = ws.cell(r, col).value
             if v is None or str(v).strip() == "":
                 break
             n += 1
+            r += 1
         wb.close()
         return n
     except Exception:
@@ -401,7 +409,7 @@ def _file_info(path, id_col):
 @app.route("/api/queue/remove", methods=["POST"])
 @login_required
 def api_queue_remove():
-    idx = request.json.get("index")
+    idx = (request.json or {}).get("index")
     jobs = engine.load_queue()
     if isinstance(idx, int) and 1 <= idx <= len(jobs):
         jobs.pop(idx - 1)
@@ -585,20 +593,23 @@ def api_settings():
             if uid:
                 db.update_user(uid, display_name=new_dn)
                 session["display_name"] = new_dn
-        if "account" in data:
-            cfg["account"] = str(data["account"]).strip()
-        if "bind_host" in data and data["bind_host"] in ("127.0.0.1", "0.0.0.0"):
-            cfg["bind_host"] = data["bind_host"]
-        if "port" in data:
-            try:
-                cfg["port"] = int(data["port"])
-            except (ValueError, TypeError):
-                pass
         if "search_speed" in data:
             cfg["search_speed"] = engine.clamp_speed(data["search_speed"])
-        # URL สำหรับตรวจสอบอัปเดต (เฉพาะ Super Admin ตั้งได้)
-        if "update_url" in data and session.get("role") == "super_admin":
-            cfg["update_url"] = str(data["update_url"]).strip()
+        # ค่าระดับระบบ (ชื่อหน่วยงาน / การผูกเครือข่าย / URL อัปเดต) — เฉพาะ Super Admin ตั้งได้
+        # กันไม่ให้สมาชิกทั่วไปเปลี่ยน bind_host เป็น 0.0.0.0 (เปิดเซิร์ฟเวอร์ออกสู่เครือข่าย)
+        is_admin = session.get("role") == "super_admin"
+        if is_admin:
+            if "account" in data:
+                cfg["account"] = str(data["account"]).strip()
+            if "bind_host" in data and data["bind_host"] in ("127.0.0.1", "0.0.0.0"):
+                cfg["bind_host"] = data["bind_host"]
+            if "port" in data:
+                try:
+                    cfg["port"] = int(data["port"])
+                except (ValueError, TypeError):
+                    pass
+            if "update_url" in data:
+                cfg["update_url"] = str(data["update_url"]).strip()
         auth.save_config(cfg)
     user = current_user()
     return jsonify({
@@ -1041,9 +1052,9 @@ def api_billing_export():
 
 
 @app.route("/api/admin/billing/adjust/<int:uid>", methods=["POST"])
-@login_required
+@admin_required
 def api_billing_adjust(uid):
-    """แก้ไขจำนวนค้น/ยอดเงิน รายคนต่อเดือน — ใครมีรหัสยืนยันก็แก้ได้ (ว่าง=กลับไปใช้ค่าจริง)"""
+    """แก้ไขจำนวนค้น/ยอดเงิน รายคนต่อเดือน (เฉพาะ Super Admin + ต้องมีรหัสยืนยัน; ว่าง=กลับไปใช้ค่าจริง)"""
     data = request.json or {}
     err = _check_action_code(data)
     if err:
