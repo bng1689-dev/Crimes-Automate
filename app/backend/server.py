@@ -441,7 +441,10 @@ def api_run_start():
     manager.current_user_id = session.get("user_id", 0)
     speed = auth.load_config().get("search_speed", engine.DEFAULT_SPEED)
     step_mode = bool(data.get("step_mode"))
-    ok, msg = manager.start(jobs, account, speed=speed, step_mode=step_mode)
+    # บันทึกสเต็ป: ถ้าไม่ส่ง record มา ให้ตามค่า step_mode (โหมดทีละขั้น=บันทึกอัตโนมัติ)
+    record = data.get("record")
+    record = bool(record) if record is not None else None
+    ok, msg = manager.start(jobs, account, speed=speed, step_mode=step_mode, record=record)
     return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
 
 
@@ -958,6 +961,33 @@ def api_admin_audit():
     except (TypeError, ValueError):
         offset = 0
     return jsonify({"entries": db.get_audit_log(limit=limit, offset=offset)})
+
+
+# ---------------- API: admin — บันทึกโหมดทีละขั้น (ข้อมูลไว้ปรับปรุงระบบ) ----------------
+@app.route("/api/admin/recordings")
+@admin_required
+def api_recordings_list():
+    """รายการชุดบันทึกการทำงานโหมดทีละขั้น (ภาพ/HTML แต่ละสเต็ป) — Super Admin"""
+    return jsonify({"recordings": engine.list_recordings()})
+
+
+@app.route("/api/admin/recordings/<name>/download")
+@admin_required
+def api_recordings_download(name):
+    """ดาวน์โหลดชุดบันทึกเป็นไฟล์ .zip (steps.jsonl + ภาพ/HTML แต่ละสเต็ป) — Super Admin"""
+    d = engine.recording_path(name)
+    if not d:
+        return jsonify({"error": "ไม่พบชุดบันทึก"}), 404
+    tmp = Path(tempfile.mkdtemp(prefix="crimes_rec_")) / (name + ".zip")
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+            for f in sorted(d.glob("*")):
+                if f.is_file():
+                    zf.write(f, arcname=f"{name}/{f.name}")
+    except Exception as e:
+        return jsonify({"error": f"สร้างไฟล์ zip ไม่สำเร็จ: {str(e)[:120]}"}), 500
+    _audit("download_recording", f"name={name}")
+    return send_file(tmp, as_attachment=True, download_name=name + ".zip")
 
 
 # ---------------- API: admin — billing ----------------

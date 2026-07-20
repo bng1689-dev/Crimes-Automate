@@ -90,6 +90,10 @@ class RunManager:
         self.awaiting_step = False   # กำลังรอผู้ใช้กด 'ทำขั้นต่อไป'
         self.current_step = ""       # คำอธิบายขั้นที่กำลังจะทำ
         self.browser_open = False    # เบราว์เซอร์ยังเปิดค้างอยู่ (หลังเสร็จ ไม่ปิดจนกว่าจะสั่ง)
+        self.record_steps = False    # บันทึกการทำงานแต่ละสเต็ป (เปิดอัตโนมัติในโหมดทีละขั้น)
+        self.last_recording = ""     # ชื่อชุดบันทึกล่าสุดที่ปิดเซสชันแล้ว
+        self._page = None            # หน้าเบราว์เซอร์ปัจจุบัน (ให้ตัวบันทึกเข้าถึงได้)
+        self._recorder = None        # engine.ManualRecorder ของรอบนี้ (ถ้าเปิดบันทึก)
         self._login_event = threading.Event()
         self._step_event = threading.Event()
         self._close_event = threading.Event()
@@ -122,13 +126,16 @@ class RunManager:
                 "awaiting_step": self.awaiting_step,
                 "current_step": self.current_step,
                 "browser_open": self.browser_open,
+                "recording": bool(self._recorder),
+                "recording_steps": (self._recorder.n if self._recorder else 0),
+                "last_recording": self.last_recording,
                 "log": self.log_lines[-200:],
             }
 
     def is_busy(self):
         return self.state in ("launching", "awaiting_login", "running")
 
-    def start(self, jobs, account="", speed=None, step_mode=False):
+    def start(self, jobs, account="", speed=None, step_mode=False, record=None):
         if self.is_busy():
             return False, "มีงานกำลังทำงานอยู่"
         # ปิดเบราว์เซอร์ของรอบก่อน (ถ้าเปิดค้าง) แล้วรอให้ 'ปล่อยโปรไฟล์' ก่อนเปิดใหม่
@@ -143,6 +150,8 @@ class RunManager:
         if speed is not None:
             self.speed = engine.clamp_speed(speed)
         self.step_mode = bool(step_mode)
+        # บันทึกสเต็ป: ถ้าไม่ระบุ ให้เปิดอัตโนมัติเมื่ออยู่โหมดทีละขั้น (การทำงานแบบเมนนวล)
+        self.record_steps = bool(record) if record is not None else bool(step_mode)
         self.file_total = len(jobs)
         self.state = "launching"
         self.message = "กำลังเปิดเบราว์เซอร์..."
@@ -196,6 +205,12 @@ class RunManager:
         """โหมดทีละขั้น: หยุดรอผู้ใช้กด 'ทำขั้นต่อไป' ก่อนทำ desc
         คืน True = ทำต่อได้, False = ถูกสั่งหยุด. โหมดอัตโนมัติจะคืน True ทันที"""
         self.current_step = desc
+        # บันทึกสถานะหน้า (ภาพ+HTML) ของสเต็ปนี้ 'ก่อนลงมือทำ' — ข้อมูลไว้ปรับปรุงระบบ
+        if self.record_steps and self._recorder is not None and self._page is not None:
+            try:
+                self._recorder.step(self._page, desc)
+            except Exception:
+                pass
         if not self.step_mode:
             return True
         self._log("⏸ ขั้นต่อไป: " + desc + "  — กด 'ทำขั้นต่อไป ▶'")
@@ -218,6 +233,12 @@ class RunManager:
         """รายงานผลของแต่ละขั้น (แสดงเฉพาะในโหมดทีละขั้น เพื่อไม่รกในโหมดอัตโนมัติ)"""
         if self.step_mode:
             self._log("   → " + msg)
+        # เก็บผลลงสเต็ปปัจจุบันของตัวบันทึก (ไว้ทบทวนว่าแต่ละขั้นได้ผลอะไร)
+        if self.record_steps and self._recorder is not None:
+            try:
+                self._recorder.note(msg)
+            except Exception:
+                pass
 
     def _launch_with_retry(self, p, attempts=3):
         """เปิดเบราว์เซอร์ พร้อมลองใหม่ถ้าโปรไฟล์ยังถูกจับอยู่ (Chrome เก่าเพิ่งปิด)"""
@@ -302,6 +323,17 @@ class RunManager:
                 db.finish_run(self.run_id, self.processed, self.found,
                               self.notfound, self.errors,
                               "stopped" if self._stop else "done")
+
+                # ปิดเซสชันบันทึกโหมดทีละขั้น (ถ้ามี) — ได้ชุดข้อมูลไว้ปรับปรุงระบบ
+                if self._recorder is not None:
+                    try:
+                        summ = self._recorder.finish(page)
+                        self.last_recording = self._recorder.name
+                        self._log(f"📄 บันทึกโหมดทีละขั้นเสร็จ: {summ['steps']} สเต็ป "
+                                  f"(ชุด {self._recorder.name}) — ดาวน์โหลดได้ในหน้าตั้งค่า")
+                    except Exception:
+                        pass
+                    self._recorder = None
 
                 self.state = "stopped" if self._stop else "done"
                 self.message = ("หยุดแล้ว" if self._stop else "เสร็จสมบูรณ์") + \
@@ -396,6 +428,15 @@ class RunManager:
 
     def _process_file(self, page, job):
         import openpyxl
+        self._page = page
+        # เปิดตัวบันทึกโหมดทีละขั้นครั้งแรกที่เริ่มประมวลผล (1 ตัวต่อ 1 รอบการทำงาน)
+        if self.record_steps and self._recorder is None:
+            try:
+                self._recorder = engine.ManualRecorder(account=self.account)
+                self._log("🔴 เริ่มบันทึกการทำงานโหมดทีละขั้น (เก็บภาพ/HTML แต่ละสเต็ป "
+                          "ไว้เป็นข้อมูลปรับปรุงระบบเมื่อเว็บเปลี่ยน)")
+            except Exception:
+                self._recorder = None
         xlsx = Path(job["path"]).resolve()
         if not xlsx.exists():
             self._log(f"[!] ไม่พบไฟล์ {xlsx.name}")
@@ -446,6 +487,9 @@ class RunManager:
             if padded:
                 cell_b.fill = engine.YELLOW
                 cell_b.value = normalized
+
+            if self._recorder is not None:
+                self._recorder.set_context(f"แถว {row} · เลขบัตร {db.mask_id(normalized)}")
 
             try:
                 cases = engine.search_one_id(page, normalized,
