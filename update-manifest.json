@@ -1,6 +1,6 @@
 {
   "version": "1.1.0",
-  "url": "https://raw.githubusercontent.com/bng1689-dev/crimes-updates/main/CRIMES_AUTO_update_v1.1.0.zip",
+  "url": "https://raw.githubusercontent.com/bng1689-dev/C-auto-updates/main/CRIMES_AUTO_update_v1.1.0.zip",
   "sha256": "",
   "notes": "เวอร์ชัน 1.1.0 — ป๊อบอัพ 'ระบุเหตุผลการสืบค้น' อัตโนมัติ (ตรวจสอบทั่วไป/ค้นทั่วไป/ยืนยันค้นหา) · ค้นเนียนเหมือนคนจริง (สุ่มจังหวะ + เลื่อนเมาส์ + คลิก trusted) · ลดการถูกตรวจว่าเป็นบอท + เปิด sandbox · บันทึกตรวจสอบ (audit log) · ส่งออกสรุปการเงินเป็น Excel · ตรวจ SHA-256 ชุดอัปเดตก่อนติดตั้ง · ทนทานเมื่อเว็บเปลี่ยน DOM · แก้ dependency (openpyxl)"
 }
