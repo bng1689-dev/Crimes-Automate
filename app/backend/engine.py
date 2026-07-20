@@ -101,6 +101,10 @@ STEALTH_INIT_JS = r"""
 
 PROFILE_TAG = "crimes_auto_profile"   # ชื่อโฟลเดอร์โปรไฟล์เฉพาะของระบบ (ใช้ระบุ Chrome ของเราเท่านั้น)
 
+# True เมื่อ launch_browser() ครั้งล่าสุดต้องตกไปใช้ Chromium สำรอง (ไม่พบ/เปิด Chrome จริงไม่ได้)
+# ผู้เรียก (worker) อ่านค่านี้เพื่อเตือนผู้ใช้ว่ากำลังรันโหมดที่เนียนน้อยกว่า
+LAST_LAUNCH_USED_FALLBACK = False
+
 
 def kill_profile_browsers():
     """ปิดหน้าต่าง Chrome ที่ค้างอยู่ซึ่งใช้ 'โปรไฟล์ของระบบ' (.crimes_auto_profile)
@@ -148,6 +152,8 @@ def launch_browser(p, headless=False):
     ลำดับการเปิด: ใช้ Chrome ของเครื่อง (channel='chrome') ก่อน — โปรไฟล์เข้ากันได้และเนียนสุด,
     ถ้าเปิดไม่ได้จึงใช้ Chromium ของ Playwright เป็นตัวสำรอง (ถ้าติดตั้งไว้)
     """
+    global LAST_LAUNCH_USED_FALLBACK
+    LAST_LAUNCH_USED_FALLBACK = False
     kill_profile_browsers()
     clean_profile_lock()
     common = dict(
@@ -172,6 +178,7 @@ def launch_browser(p, headless=False):
             clean_profile_lock()
     if ctx is None:
         # สำรอง: Chromium ของ Playwright — เตือนให้ชัด เพราะลายนิ้วมือต่างจาก Chrome จริงมาก (ตรวจจับว่าเป็นบอทง่ายขึ้น)
+        LAST_LAUNCH_USED_FALLBACK = True
         print("[stealth][!] ใช้ Chromium สำรองแทน Chrome ของเครื่อง — ลายนิ้วมือเบราว์เซอร์จะดูเป็นบอทง่ายขึ้น "
               "โปรดติดตั้ง/เปิด Google Chrome เพื่อความเนียนสูงสุด")
         try:
