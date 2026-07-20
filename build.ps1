@@ -100,7 +100,7 @@ $excludeDirs = @(
     $BuildDir, $DistDir
 )
 # กันไฟล์ฝั่งผู้พัฒนา/สร้างชุด ไม่ให้หลุดเข้าชุดแจกจ่าย (build.ps1, build-update.ps1, ชุดทดสอบ ฯลฯ)
-robocopy $Root $Stage /E /XD @excludeDirs "__pycache__" ".pytest_cache" /XF "*.pyc" "build.ps1" "build-update.ps1" "setup-runtime.ps1" "สร้างชุดติดตั้ง.bat" "requirements-dev.txt" "pytest.ini" /NFL /NDL /NJH /NJS /NP > $null
+robocopy $Root $Stage /E /XD @excludeDirs "__pycache__" ".pytest_cache" /XF "*.pyc" "build.ps1" "build-update.ps1" "setup-runtime.ps1" "สร้างชุดติดตั้ง.bat" "ติดตั้งลงเครื่อง.bat" "ติดตั้งลงเครื่อง.ps1" "requirements-dev.txt" "pytest.ini" /NFL /NDL /NJH /NJS /NP > $null
 if ($LASTEXITCODE -ge 8) { Die "ก๊อปไฟล์ staging ล้มเหลว (robocopy code $LASTEXITCODE)" }
 # build.ps1 เป็นเครื่องมือฝั่งผู้สร้าง ไม่ต้องแจกจ่าย (กันไว้อีกชั้น)
 Remove-Item (Join-Path $Stage "build.ps1") -Force -ErrorAction SilentlyContinue
