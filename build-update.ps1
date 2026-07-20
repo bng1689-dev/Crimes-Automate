@@ -107,6 +107,8 @@ $upRc = $LASTEXITCODE
 Pop-Location
 if ($upRc -ne 0 -or -not (Test-Path $UpdateZip)) { Die "สร้างชุดอัปเดตไม่สำเร็จ (tar code $upRc)" }
 $upMb = (Get-Item $UpdateZip).Length / 1MB
+# SHA-256 ของไฟล์ zip — เอาไปใส่ช่อง sha256 ใน update-manifest.json เพื่อให้เครื่องลูกตรวจ integrity
+$sha256 = (Get-FileHash -Algorithm SHA256 -Path $UpdateZip).Hash.ToLower()
 
 Write-Host ""
 Write-Host "========================================================" -ForegroundColor Green
@@ -114,6 +116,9 @@ Write-Host ("  สร้างชุดอัปเดตสำเร็จ!  �
 Write-Host ("  ไฟล์     : {0}  ({1:N1} MB)" -f (Split-Path $UpdateZip -Leaf), $upMb) -ForegroundColor Green
 Write-Host ("  ที่เก็บ   : {0}" -f $DistDir) -ForegroundColor Green
 Write-Host ("  ลายเซ็น  : self-signed ({0})" -f $CertSubject) -ForegroundColor Green
+Write-Host ("  SHA-256  : {0}" -f $sha256) -ForegroundColor Green
 Write-Host "========================================================" -ForegroundColor Green
-Write-Host "  ขั้นต่อไป: อัปไฟล์ .zip นี้ขึ้น URL ในช่อง url ของ update-manifest.json" -ForegroundColor DarkGray
-Write-Host ("           (ตอนนี้ manifest ชี้ไปที่ CRIMES_AUTO_update_v{0}.zip)" -f $Version) -ForegroundColor DarkGray
+Write-Host "  ขั้นต่อไป:" -ForegroundColor DarkGray
+Write-Host "   1) อัปไฟล์ .zip นี้ขึ้น URL ในช่อง url ของ update-manifest.json" -ForegroundColor DarkGray
+Write-Host "   2) วางค่า SHA-256 ข้างบนลงช่อง sha256 ใน update-manifest.json (เพื่อให้เครื่องลูกตรวจ integrity)" -ForegroundColor DarkGray
+Write-Host ("      (manifest ชี้ไปที่ CRIMES_AUTO_update_v{0}.zip)" -f $Version) -ForegroundColor DarkGray

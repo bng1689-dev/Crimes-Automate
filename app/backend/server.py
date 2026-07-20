@@ -1,6 +1,7 @@
 """CRIMES Search — เว็บแอปควบคุมการค้นอัตโนมัติ (รันบนเครื่องผู้ใช้)
 ระบบสมาชิก Super Admin + Member พร้อมระบบคิดค่าใช้จ่าย
 """
+import hashlib
 import json
 import re
 import shutil
@@ -720,10 +721,33 @@ def api_version():
     return jsonify(out)
 
 
-def _apply_update_from_zip(zippath, dest_app):
+def _sha256_file(path, chunk=1 << 20):
+    """คำนวณ SHA-256 ของไฟล์ (อ่านทีละบล็อก รองรับไฟล์ใหญ่)"""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for blk in iter(lambda: f.read(chunk), b""):
+            h.update(blk)
+    return h.hexdigest()
+
+
+def _apply_update_from_zip(zippath, dest_app, expected_sha256=None):
     """แตกไฟล์ชุดอัปเดต แล้วก๊อปโฟลเดอร์ app ทับของเดิม (เก็บ data/uploads เดิมไว้)
-    คืนเลขเวอร์ชันใหม่ที่ติดตั้ง"""
+    คืนเลขเวอร์ชันใหม่ที่ติดตั้ง
+
+    expected_sha256: ถ้าระบุ (มาจากช่อง sha256 ใน manifest) จะตรวจ integrity ของไฟล์
+    ก่อนแตก — ไม่ตรงจะยกเลิกทันที กันไฟล์อัปเดตถูกแก้ไข/สลับ/ดาวน์โหลดไม่ครบ
+    """
     zippath = Path(zippath)
+    # ตรวจ integrity ก่อนแตกไฟล์ (สำคัญ: กันการติดตั้งโค้ดที่ถูกดัดแปลง)
+    if expected_sha256:
+        actual = _sha256_file(zippath)
+        if actual.lower() != str(expected_sha256).strip().lower():
+            raise ValueError(
+                "checksum (SHA-256) ของไฟล์อัปเดตไม่ตรงกับที่ประกาศใน manifest — "
+                "ไฟล์อาจถูกแก้ไขหรือดาวน์โหลดไม่สมบูรณ์ · ยกเลิกการติดตั้งเพื่อความปลอดภัย")
+    else:
+        print("[update][!] manifest ไม่มีช่อง sha256 — ข้ามการตรวจ integrity "
+              "(แนะนำให้ใส่ sha256 ของไฟล์ .zip ใน manifest เพื่อความปลอดภัย)")
     if not zipfile.is_zipfile(zippath):
         raise ValueError("ไฟล์ที่ดาวน์โหลดไม่ใช่ .zip (ตรวจลิงก์ดาวน์โหลดใน manifest)")
     exdir = zippath.parent / "ex"
@@ -780,18 +804,19 @@ def api_update_apply():
             return jsonify({"error": f"ตรวจสอบอัปเดตออนไลน์ไม่ได้: {str(e)[:120]}"}), 502
         latest = str(manifest.get("version", "")).strip()
         dl = str(manifest.get("url", "")).strip()
+        sha = str(manifest.get("sha256", "")).strip()
         if not latest or not _version_gt(latest, config.APP_VERSION):
             return jsonify({"error": "ใช้เวอร์ชันล่าสุดอยู่แล้ว"}), 400
         if not dl:
             return jsonify({"error": "manifest ไม่มีลิงก์ดาวน์โหลด (ช่อง url)"}), 400
-        # ดาวน์โหลด + ติดตั้ง
+        # ดาวน์โหลด + ติดตั้ง (ตรวจ SHA-256 ก่อนติดตั้งถ้า manifest ระบุ sha256)
         tmpdir = Path(tempfile.mkdtemp(prefix="crimes_upd_"))
         try:
             zp = tmpdir / "update.zip"
             req = urllib.request.Request(dl, headers={"User-Agent": "CRIMES-AUTO-Updater"})
             with urllib.request.urlopen(req, timeout=90) as r, open(zp, "wb") as f:
                 shutil.copyfileobj(r, f)
-            new_ver = _apply_update_from_zip(zp, config.PROJECT_DIR)
+            new_ver = _apply_update_from_zip(zp, config.PROJECT_DIR, expected_sha256=sha or None)
         except Exception as e:
             return jsonify({"error": f"อัปเดตไม่สำเร็จ: {str(e)[:180]}"}), 500
         finally:

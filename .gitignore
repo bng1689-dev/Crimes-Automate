@@ -25,6 +25,7 @@ CRIMES-AUTO-cert.cer
 __pycache__/
 *.pyc
 *.pyo
+.pytest_cache/
 .claude/
 *.backup-*.db
 

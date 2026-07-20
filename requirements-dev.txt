@@ -1,0 +1,10 @@
+# Dependencies for running the test suite (Linux/CI friendly).
+# NOTE: deliberately excludes the desktop-only deps from app/requirements.txt
+# (pywebview, pythonnet) — those are Windows/GUI only and are not needed to
+# import engine/server/worker or to run the tests. Playwright is needed as an
+# import only (no browser download required for these tests).
+flask
+waitress
+openpyxl
+playwright
+pytest
