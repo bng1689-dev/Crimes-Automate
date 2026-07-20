@@ -22,9 +22,10 @@ if (-not (Test-Path (Join-Path $Src "runtime\python.exe"))) {
     Write-Host "    ไฟล์ที่คุณมีคือ 'ซอร์สโค้ด' จาก GitHub ซึ่งยังไม่มี runtime และ browsers ที่แถมมา" -ForegroundColor Yellow
     Write-Host "    จึงใช้ติดตั้งตรง ๆ ไม่ได้" -ForegroundColor Yellow
     Write-Host ""
-    Write-Host "    วิธีที่ถูกต้อง:" -ForegroundColor Cyan
-    Write-Host "      1) สร้างชุดติดตั้งด้วย build.ps1 บนเครื่องที่ตั้งค่าไว้แล้ว -> ได้ dist\CRIMES_AUTO_offline.zip" -ForegroundColor Cyan
-    Write-Host "      2) ก๊อป/แตกไฟล์ CRIMES_AUTO_offline.zip นั้น แล้วดับเบิลคลิก ติดตั้ง.bat ในโฟลเดอร์ที่แตกออกมา" -ForegroundColor Cyan
+    Write-Host "    วิธีที่ถูกต้อง (บนเครื่องที่ต่ออินเทอร์เน็ต):" -ForegroundColor Cyan
+    Write-Host "      1) เตรียม runtime + browsers ครั้งแรก:  setup-runtime.ps1" -ForegroundColor Cyan
+    Write-Host "      2) สร้างชุดติดตั้ง:  build.ps1   -> ได้ dist\CRIMES_AUTO_offline.zip" -ForegroundColor Cyan
+    Write-Host "      3) แตกไฟล์ CRIMES_AUTO_offline.zip นั้น แล้วดับเบิลคลิก ติดตั้ง.bat" -ForegroundColor Cyan
     Write-Host ""
     Read-Host "กด Enter เพื่อปิด"
     exit 1
