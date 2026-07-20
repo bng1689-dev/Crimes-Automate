@@ -1,0 +1,19 @@
+# Windows script files MUST keep CRLF line endings — cmd.exe and PowerShell
+# misread LF-only .bat files (every word is parsed as a separate command,
+# e.g. "'AUTO' is not recognized").
+#
+# We use "-text" (not "text eol=crlf") on purpose: it tells Git to store the
+# bytes EXACTLY as committed with NO line-ending conversion. The files are
+# committed with CRLF, so every way of obtaining them keeps CRLF — including
+# GitHub's "Download ZIP" (git archive), which does NOT honor "eol=crlf".
+*.bat   -text
+*.cmd   -text
+*.ps1   -text
+
+# Everything else: let Git handle line endings normally.
+*.py    text
+*.md    text
+*.json  text
+*.html  text
+*.css   text
+*.js    text
