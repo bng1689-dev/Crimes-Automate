@@ -14,8 +14,7 @@ from datetime import timedelta
 from functools import wraps
 from pathlib import Path
 
-from flask import (Flask, jsonify, redirect, render_template, request,
-                   send_file, session, url_for)
+from flask import Flask, jsonify, redirect, request, send_file, session
 from werkzeug.utils import secure_filename
 
 # ให้ backend/ อยู่บน import path เสมอ (รองรับทั้ง `python backend/server.py` และ `python -m backend.server`)
@@ -67,7 +66,7 @@ def login_required(f):
         if not session.get("user_id"):
             if request.path.startswith("/api/"):
                 return jsonify({"error": "unauthorized"}), 401
-            return redirect(url_for("login"))
+            return redirect("/")
         return f(*a, **k)
     return wrap
 
@@ -78,7 +77,7 @@ def admin_required(f):
         if not session.get("user_id"):
             if request.path.startswith("/api/"):
                 return jsonify({"error": "unauthorized"}), 401
-            return redirect(url_for("login"))
+            return redirect("/")
         if session.get("role") != "super_admin":
             return jsonify({"error": "ไม่มีสิทธิ์ (ต้องเป็น Super Admin)"}), 403
         return f(*a, **k)
@@ -122,57 +121,9 @@ def index():
     return send_file(config.FRONTEND_DIR / "index.html")
 
 
-@app.route("/setup", methods=["GET", "POST"])
-def setup():
-    if auth.is_configured():
-        return redirect(url_for("login"))
-    if request.method == "POST":
-        username = (request.form.get("username") or "").strip()
-        pw = request.form.get("password", "")
-        pw2 = request.form.get("password2", "")
-        display = (request.form.get("display_name") or "").strip()
-        if not username or len(username) < 3:
-            return render_template("login.html", setup=True, error="ชื่อผู้ใช้อย่างน้อย 3 ตัวอักษร")
-        if len(pw) < 6:
-            return render_template("login.html", setup=True, error="รหัสผ่านอย่างน้อย 6 ตัว")
-        if pw != pw2:
-            return render_template("login.html", setup=True, error="รหัสผ่านไม่ตรงกัน")
-        uid = db.create_user(username, pw, display_name=display, role="super_admin")
-        session["user_id"] = uid
-        session["username"] = username
-        session["role"] = "super_admin"
-        session["display_name"] = display
-        session.permanent = False
-        return redirect(url_for("index"))
-    return render_template("login.html", setup=True)
-
-
-@app.route("/login", methods=["GET", "POST"])
-def login():
-    if not auth.is_configured():
-        return redirect(url_for("setup"))
-    if request.method == "POST":
-        username = (request.form.get("username") or "").strip()
-        pw = request.form.get("password", "")
-        user = db.verify_user(username, pw)
-        if user:
-            session["user_id"] = user["id"]
-            session["username"] = user["username"]
-            session["role"] = user["role"]
-            session["display_name"] = user["display_name"]
-            session.permanent = False
-            return redirect(url_for("index"))
-        return render_template("login.html", error="ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง")
-    return render_template("login.html")
-
-
-@app.route("/logout", methods=["POST", "GET"])
-def logout():
-    session.clear()
-    return redirect(url_for("login"))
-
-
 # ---------------- API: auth (สำหรับ Single-Page HTML) ----------------
+# หมายเหตุ: การ setup/login/logout ทำผ่าน JSON API ด้านล่างทั้งหมด
+# (SPA เรียก /api/setup, /api/login, /api/logout) — ไม่มีหน้า HTML ฝั่งเซิร์ฟเวอร์แล้ว
 @app.route("/api/auth/state")
 def api_auth_state():
     return jsonify({
@@ -306,7 +257,9 @@ def api_queue():
     jobs = engine.load_queue()
     for j in jobs:
         p = Path(j["path"])
-        total = _file_info(p, j.get("id_col", "B"))
+        total = _file_info(p, j.get("id_col", "B"),
+                           start_row=int(j.get("start_row", 2) or 2),
+                           end_row=j.get("end_row"))
         searched = db.count_searched_ids(p.name)
         j["total_rows"] = total or 0
         j["searched"] = searched
@@ -429,18 +382,24 @@ def api_upload():
                     "remembered": bool(learned)})
 
 
-def _file_info(path, id_col):
+def _file_info(path, id_col, start_row=2, end_row=None):
+    # นับจำนวนเลขบัตรในไฟล์แบบเดียวกับที่ worker ค้นจริง (worker._count_rows):
+    # เริ่มที่ start_row (1 ถ้าไฟล์ไม่มีหัวตาราง, 2 ถ้ามี) และหยุดที่ช่องว่างแรก/end_row
     try:
         import openpyxl
         wb = openpyxl.load_workbook(path, read_only=True)
         ws = wb.active
         col = engine.col_letter_to_num(id_col)
         n = 0
-        for r in range(2, ws.max_row + 1):
+        r = int(start_row or 2)
+        while True:
+            if end_row is not None and r > end_row:
+                break
             v = ws.cell(r, col).value
             if v is None or str(v).strip() == "":
                 break
             n += 1
+            r += 1
         wb.close()
         return n
     except Exception:
@@ -450,7 +409,7 @@ def _file_info(path, id_col):
 @app.route("/api/queue/remove", methods=["POST"])
 @login_required
 def api_queue_remove():
-    idx = request.json.get("index")
+    idx = (request.json or {}).get("index")
     jobs = engine.load_queue()
     if isinstance(idx, int) and 1 <= idx <= len(jobs):
         jobs.pop(idx - 1)
@@ -634,20 +593,23 @@ def api_settings():
             if uid:
                 db.update_user(uid, display_name=new_dn)
                 session["display_name"] = new_dn
-        if "account" in data:
-            cfg["account"] = str(data["account"]).strip()
-        if "bind_host" in data and data["bind_host"] in ("127.0.0.1", "0.0.0.0"):
-            cfg["bind_host"] = data["bind_host"]
-        if "port" in data:
-            try:
-                cfg["port"] = int(data["port"])
-            except (ValueError, TypeError):
-                pass
         if "search_speed" in data:
             cfg["search_speed"] = engine.clamp_speed(data["search_speed"])
-        # URL สำหรับตรวจสอบอัปเดต (เฉพาะ Super Admin ตั้งได้)
-        if "update_url" in data and session.get("role") == "super_admin":
-            cfg["update_url"] = str(data["update_url"]).strip()
+        # ค่าระดับระบบ (ชื่อหน่วยงาน / การผูกเครือข่าย / URL อัปเดต) — เฉพาะ Super Admin ตั้งได้
+        # กันไม่ให้สมาชิกทั่วไปเปลี่ยน bind_host เป็น 0.0.0.0 (เปิดเซิร์ฟเวอร์ออกสู่เครือข่าย)
+        is_admin = session.get("role") == "super_admin"
+        if is_admin:
+            if "account" in data:
+                cfg["account"] = str(data["account"]).strip()
+            if "bind_host" in data and data["bind_host"] in ("127.0.0.1", "0.0.0.0"):
+                cfg["bind_host"] = data["bind_host"]
+            if "port" in data:
+                try:
+                    cfg["port"] = int(data["port"])
+                except (ValueError, TypeError):
+                    pass
+            if "update_url" in data:
+                cfg["update_url"] = str(data["update_url"]).strip()
         auth.save_config(cfg)
     user = current_user()
     return jsonify({
@@ -1090,9 +1052,9 @@ def api_billing_export():
 
 
 @app.route("/api/admin/billing/adjust/<int:uid>", methods=["POST"])
-@login_required
+@admin_required
 def api_billing_adjust(uid):
-    """แก้ไขจำนวนค้น/ยอดเงิน รายคนต่อเดือน — ใครมีรหัสยืนยันก็แก้ได้ (ว่าง=กลับไปใช้ค่าจริง)"""
+    """แก้ไขจำนวนค้น/ยอดเงิน รายคนต่อเดือน (เฉพาะ Super Admin + ต้องมีรหัสยืนยัน; ว่าง=กลับไปใช้ค่าจริง)"""
     data = request.json or {}
     err = _check_action_code(data)
     if err:
