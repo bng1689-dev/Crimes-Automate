@@ -47,6 +47,7 @@ $$(".nav-item").forEach(b => b.onclick = () => {
   if (v === "settings") loadSettings();
   if (v === "members") loadMembers();
   if (v === "billing") loadBilling();
+  if (v === "audit") loadAudit();
 });
 
 /* ---------- dashboard + reports ---------- */
@@ -511,6 +512,14 @@ async function loadBilling(ym){
   $("#billTotalAmount").textContent = fmtBaht(s.total_amount);
   $("#billRateDisp").textContent = s.rate;
 
+  // ดาวน์โหลดสรุปการเงินเดือนที่เลือกเป็นไฟล์ Excel
+  $("#btnExportBilling").onclick = ()=>{
+    const m = $("#billMonthSel").value || "";
+    const a = document.createElement("a");
+    a.href = "/api/admin/billing/export" + (m ? ("?ym="+encodeURIComponent(m)) : "");
+    document.body.appendChild(a); a.click(); a.remove();
+  };
+
   const members = s.members||[];
   const el = $("#billMemberTable");
   if(!members.length){
@@ -592,6 +601,37 @@ async function saveAdjust(reset){
 $("#btnAdjSave").onclick = ()=>saveAdjust(false);
 $("#btnAdjReset").onclick = ()=>saveAdjust(true);
 $("#btnAdjCancel").onclick = ()=>$("#adjustModal").classList.add("hidden");
+
+/* ========== AUDIT LOG (admin) ========== */
+const AUDIT_LABELS = {
+  login:"เข้าสู่ระบบ", login_failed:"เข้าสู่ระบบล้มเหลว", logout:"ออกจากระบบ",
+  setup_superadmin:"ตั้งค่าผู้ดูแลระบบ", set_action_code:"ตั้งรหัสยืนยัน",
+  clear_searches:"ล้างประวัติการค้น", clear_all:"ล้างข้อมูลทั้งหมด",
+  update_apply:"อัปเดตโปรแกรม", member_create:"เพิ่มสมาชิก",
+  member_update:"แก้ไขสมาชิก", member_delete:"ลบสมาชิก", billing_export:"ส่งออกรายงานการเงิน",
+};
+async function loadAudit(){
+  const d = await api("/api/admin/audit?limit=300");
+  const el = $("#auditTable");
+  if(!el) return;
+  const rows = (d && d.entries) || [];
+  if(!rows.length){ el.innerHTML = '<div class="qempty">ยังไม่มีบันทึก</div>'; return; }
+  el.innerHTML = `<table><thead><tr><th>เวลา</th><th>ผู้ใช้</th><th>การกระทำ</th><th>รายละเอียด</th><th>IP</th></tr></thead><tbody>`+
+    rows.map(e=>{
+      const t = (e.ts||"").replace("T"," ");
+      const act = AUDIT_LABELS[e.action] || e.action;
+      const failed = e.action==="login_failed" || e.action==="clear_all";
+      return `<tr>
+        <td style="white-space:nowrap">${esc(t)}</td>
+        <td>${esc(e.username||"—")}</td>
+        <td>${failed?'<span class="badge b-amber">':''}${esc(act)}${failed?'</span>':''}</td>
+        <td>${esc(e.detail||"")}</td>
+        <td class="muted" style="font-size:11px">${esc(e.ip||"")}</td>
+      </tr>`;}).join("")+
+    `</tbody></table>`;
+}
+const _btnRefreshAudit = $("#btnRefreshAudit");
+if(_btnRefreshAudit) _btnRefreshAudit.onclick = loadAudit;
 
 $("#btnSaveRate").onclick = async ()=>{
   const rate = parseFloat($("#billRate").value);
