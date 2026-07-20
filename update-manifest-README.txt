@@ -14,15 +14,15 @@
 --------------------------------------------------
 ขั้นตอนออกเวอร์ชันใหม่ (ครบวงจร)
 --------------------------------------------------
-1. แก้โค้ด แล้วแก้เลขใน  app\VERSION  เช่น 1.1.0
-2. รัน:  powershell -ExecutionPolicy Bypass -File build.ps1
-   -> ได้ไฟล์  dist\CRIMES_AUTO_update_v1.1.0.zip
-3. อัปไฟล์อัปเดต (.zip) ขึ้นที่เก็บออนไลน์ แล้วคัดลอกลิงก์ดาวน์โหลด
-4. แก้ update-manifest.json ให้เป็น:
-     { "version": "1.1.0", "url": "<ลิงก์ .zip>", "sha256": "<ค่า SHA-256 ของ .zip>", "notes": "แก้บั๊ก X, เพิ่ม Y" }
-   (ค่า sha256 อยู่ท้ายผลลัพธ์ของ build.ps1 / build-update.ps1)
-5. อัปไฟล์ manifest ทับที่ URL เดิม (URL ต้องคงที่เพื่อให้โปรแกรมอ่านที่เดิมได้)
-   ** อัป .zip ให้เสร็จก่อนแก้ version ใน manifest เสมอ **
+1. แก้โค้ด แล้วแก้เลขใน  app\VERSION  เช่น 1.1.1  (แก้ notes ใน update-manifest.json ในรีโปด้วยถ้าอยากเปลี่ยนข้อความ)
+2. รัน:  powershell -ExecutionPolicy Bypass -File build.ps1   (หรือ build-update.ps1 ถ้าแก้แค่โค้ด)
+   -> ได้  dist\CRIMES_AUTO_update_v<เวอร์ชัน>.zip
+   -> และ  dist\update-manifest.json  (สร้างให้อัตโนมัติ: เติม version + url + sha256 ให้ครบแล้ว)
+      ** ไม่ต้องคำนวณ sha256 เอง / ไม่ต้องแก้ url เอง — สคริปต์ทำให้หมด **
+3. อัป 2 ไฟล์นี้ขึ้น repo สาธารณะ  bng1689-dev/C-auto-updates  (branch main, ที่ราก):
+     - CRIMES_AUTO_update_v<เวอร์ชัน>.zip
+     - update-manifest.json   (อัปทับของเดิม — URL ต้องคงที่)
+   ** อัป .zip ให้เสร็จก่อน แล้วค่อยอัป manifest ทับ (กันเครื่องลูกเห็นเวอร์ชันใหม่แต่โหลด .zip ไม่เจอ) **
 
 --------------------------------------------------
 วาง manifest ไว้ที่ไหน (เลือก 1 แบบ)

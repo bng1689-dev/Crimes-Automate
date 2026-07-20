@@ -41,7 +41,7 @@ Info ("สร้างชุดอัปเดตเวอร์ชัน {0}" -
 # ---------- 1) คอมไพล์ตรวจโค้ด Python (ถ้ามี runtime ในเครื่อง) ----------
 $Py = Join-Path $Root "runtime\python.exe"
 if (Test-Path $Py) {
-    Info "1/5 คอมไพล์ตรวจโค้ด Python"
+    Info "1/6 คอมไพล์ตรวจโค้ด Python"
     $pyFiles = @(
         "app\backend\config.py","app\backend\db.py","app\backend\auth.py",
         "app\backend\engine.py","app\backend\worker.py","app\backend\server.py",
@@ -51,11 +51,11 @@ if (Test-Path $Py) {
     if ($LASTEXITCODE -ne 0) { Die "คอมไพล์ไม่ผ่าน — แก้โค้ดก่อนแล้วรันใหม่" }
     Ok "โค้ด Python คอมไพล์ผ่านทั้งหมด"
 } else {
-    Warn "1/5 ข้ามคอมไพล์ตรวจโค้ด (ไม่พบ runtime\python.exe) — แนะนำรัน build.ps1 เต็มเมื่อออกจริง"
+    Warn "1/6 ข้ามคอมไพล์ตรวจโค้ด (ไม่พบ runtime\python.exe) — แนะนำรัน build.ps1 เต็มเมื่อออกจริง"
 }
 
 # ---------- 2) ใบรับรอง self-signed (ใช้ซ้ำถ้ามี เพื่อให้เป็นลายเซ็นเดียวกับที่ปลายทางเชื่อถือแล้ว) ----------
-Info "2/5 เตรียมใบรับรอง self-signed สำหรับเซ็นโค้ด"
+Info "2/6 เตรียมใบรับรอง self-signed สำหรับเซ็นโค้ด"
 $cert = $null
 if (-not $RenewCert) {
     $cert = Get-ChildItem Cert:\CurrentUser\My -CodeSigningCert -ErrorAction SilentlyContinue |
@@ -73,7 +73,7 @@ if (-not $cert) {
 }
 
 # ---------- 3) staging ชุดอัปเดต (app\ สะอาด — กันข้อมูลส่วนตัว) ----------
-Info "3/5 เตรียม staging ชุดอัปเดต (app\ ไม่รวม data/uploads)"
+Info "3/6 เตรียม staging ชุดอัปเดต (app\ ไม่รวม data/uploads)"
 if (Test-Path (Join-Path $BuildDir "update")) { Remove-Item (Join-Path $BuildDir "update") -Recurse -Force }
 New-Item -ItemType Directory -Force -Path (Join-Path $UpStage "app") | Out-Null
 $excludeDirs = @(
@@ -91,7 +91,7 @@ foreach ($f in 'Update.ps1','อัปเดต.bat','เชื่อถือ�
 Ok "staging: $UpStage"
 
 # ---------- 4) เซ็น Update.ps1 (สำเนาใน staging) + ส่งออกใบรับรองสาธารณะ ----------
-Info "4/5 เซ็นโค้ด Update.ps1 (self-sign) + ส่งออกใบรับรอง"
+Info "4/6 เซ็นโค้ด Update.ps1 (self-sign) + ส่งออกใบรับรอง"
 $stagedUpdate = Join-Path $UpStage "Update.ps1"
 if (-not (Test-Path $stagedUpdate)) { Die "ไม่พบ Update.ps1 ใน staging" }
 Set-AuthenticodeSignature -FilePath $stagedUpdate -Certificate $cert -HashAlgorithm SHA256 | Out-Null
@@ -104,7 +104,7 @@ Export-Certificate -Cert $cert -FilePath (Join-Path $UpStage "CRIMES-AUTO-cert.c
 Ok "ส่งออกใบรับรองสาธารณะ: CRIMES-AUTO-cert.cer"
 
 # ---------- 5) แพ็กเป็น zip ----------
-Info "5/5 บีบชุดอัปเดตเป็น zip"
+Info "5/6 บีบชุดอัปเดตเป็น zip"
 New-Item -ItemType Directory -Force -Path $DistDir | Out-Null
 if (Test-Path $UpdateZip) { Remove-Item $UpdateZip -Force }
 Push-Location (Split-Path $UpStage)   # = build\update
@@ -116,15 +116,48 @@ $upMb = (Get-Item $UpdateZip).Length / 1MB
 # SHA-256 ของไฟล์ zip — เอาไปใส่ช่อง sha256 ใน update-manifest.json เพื่อให้เครื่องลูกตรวจ integrity
 $sha256 = (Get-FileHash -Algorithm SHA256 -Path $UpdateZip).Hash.ToLower()
 
+# ---------- 6) สร้าง update-manifest.json อัตโนมัติ (พร้อมก๊อปไปวางใน repo C-auto-updates) ----------
+Info "6/6 สร้าง update-manifest.json (เติม version/url/sha256 ให้อัตโนมัติ)"
+$RepoOwner = "bng1689-dev"
+$UpdatesRepo = "C-auto-updates"
+$RawBase = "https://raw.githubusercontent.com/$RepoOwner/$UpdatesRepo/main"
+$ZipUrl  = "$RawBase/CRIMES_AUTO_update_v$Version.zip"
+$ManifestUrl = "$RawBase/update-manifest.json"
+# คง notes เดิมจาก update-manifest.json ในรากรีโป (ถ้ามี) ไม่งั้นใส่ข้อความเริ่มต้น
+$notes = ""
+$repoManifest = Join-Path $Root "update-manifest.json"
+if (Test-Path $repoManifest) {
+    try { $notes = (Get-Content $repoManifest -Raw -Encoding UTF8 | ConvertFrom-Json).notes } catch { $notes = "" }
+}
+if ([string]::IsNullOrWhiteSpace($notes)) { $notes = "เวอร์ชัน $Version" }
+# escape สำหรับใส่ในสตริง JSON (backslash ก่อน แล้วค่อย quote)
+$notesEsc = ($notes -replace '\\','\\') -replace '"','\"'
+$manifestJson = @"
+{
+  "version": "$Version",
+  "url": "$ZipUrl",
+  "sha256": "$sha256",
+  "notes": "$notesEsc"
+}
+"@
+$outManifest = Join-Path $DistDir "update-manifest.json"
+# ต้องเขียนแบบ UTF-8 "ไม่มี BOM" — ฝั่งแอปอ่านด้วย json.loads(decode utf-8) ถ้ามี BOM จะ parse พัง
+[System.IO.File]::WriteAllText($outManifest, $manifestJson, (New-Object System.Text.UTF8Encoding($false)))
+Ok "manifest: $outManifest"
+
 Write-Host ""
 Write-Host "========================================================" -ForegroundColor Green
 Write-Host ("  สร้างชุดอัปเดตสำเร็จ!  เวอร์ชัน {0}" -f $Version) -ForegroundColor Green
-Write-Host ("  ไฟล์     : {0}  ({1:N1} MB)" -f (Split-Path $UpdateZip -Leaf), $upMb) -ForegroundColor Green
+Write-Host ("  ไฟล์ zip : {0}  ({1:N1} MB)" -f (Split-Path $UpdateZip -Leaf), $upMb) -ForegroundColor Green
+Write-Host ("  manifest : {0}" -f (Split-Path $outManifest -Leaf)) -ForegroundColor Green
 Write-Host ("  ที่เก็บ   : {0}" -f $DistDir) -ForegroundColor Green
 Write-Host ("  ลายเซ็น  : self-signed ({0})" -f $CertSubject) -ForegroundColor Green
 Write-Host ("  SHA-256  : {0}" -f $sha256) -ForegroundColor Green
 Write-Host "========================================================" -ForegroundColor Green
-Write-Host "  ขั้นต่อไป:" -ForegroundColor DarkGray
-Write-Host "   1) อัปไฟล์ .zip นี้ขึ้น URL ในช่อง url ของ update-manifest.json" -ForegroundColor DarkGray
-Write-Host "   2) วางค่า SHA-256 ข้างบนลงช่อง sha256 ใน update-manifest.json (เพื่อให้เครื่องลูกตรวจ integrity)" -ForegroundColor DarkGray
-Write-Host ("      (manifest ชี้ไปที่ CRIMES_AUTO_update_v{0}.zip)" -f $Version) -ForegroundColor DarkGray
+Write-Host ("  ขั้นต่อไป — อัป 2 ไฟล์นี้ขึ้น repo สาธารณะ {0}/{1} (branch main, ที่ราก):" -f $RepoOwner, $UpdatesRepo) -ForegroundColor Yellow
+Write-Host ("   1) dist\CRIMES_AUTO_update_v{0}.zip" -f $Version) -ForegroundColor Yellow
+Write-Host "   2) dist\update-manifest.json  (สร้างให้แล้ว — sha256 เติมให้เรียบร้อย)" -ForegroundColor Yellow
+Write-Host ("   -> เครื่องลูกตรวจอัปเดตจาก: {0}" -f $ManifestUrl) -ForegroundColor DarkGray
+Write-Host ""
+Write-Host "  เนื้อหา update-manifest.json ที่สร้าง (ถ้าต้องก๊อปเอง):" -ForegroundColor DarkGray
+Write-Host $manifestJson -ForegroundColor Gray
