@@ -2,9 +2,7 @@
 <html lang="th">
 <head>
 <meta charset="utf-8">
-<meta name="viewport" content="width=device-width, initial-scale=1">
-<title>CRIMES Auto — แดชบอร์ด</title>
-<link rel="stylesheet" href="{{ url_for('static', filename='style.css') }}">
+<title>CRIMES AUTO — source template (build via build.py)</title>
 </head>
 <body>
 <div class="app">
@@ -13,10 +11,17 @@
     <div class="brand">
       <div class="brand-mark">
         <svg viewBox="0 0 32 32" xmlns="http://www.w3.org/2000/svg" aria-label="CRIMES AUTO">
-          <defs><linearGradient id="lgSide" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#3b82f6"/><stop offset="1" stop-color="#22d3ee"/></linearGradient></defs>
-          <path d="M16 1.5l12.5 4.6v8.4c0 7.7-5.2 13.7-12.5 16.5C8.7 28.2 3.5 22.2 3.5 14.5V6.1z" fill="url(#lgSide)"/>
-          <circle cx="13.7" cy="13.7" r="5" fill="none" stroke="#08141f" stroke-width="2.3"/>
-          <line x1="17.6" y1="17.6" x2="22.6" y2="22.6" stroke="#08141f" stroke-width="2.8" stroke-linecap="round"/>
+          <defs><linearGradient id="lgSide" x1="0" y1="0" x2="1" y2="1"><stop offset="0" stop-color="#00e5ff"/><stop offset=".52" stop-color="#8a2be2"/><stop offset="1" stop-color="#ff2d95"/></linearGradient></defs>
+          <path d="M16 2l11.5 4.2v7.8c0 7.2-4.8 12.9-11.5 15.6C9.3 26.9 4.5 21.2 4.5 14V6.2z" fill="url(#lgSide)" fill-opacity=".13" stroke="url(#lgSide)" stroke-width="1.4"/>
+          <g fill="none" stroke="url(#lgSide)" stroke-width="1" stroke-linecap="round">
+            <path d="M10.8 13.8a5.2 5.2 0 0 1 10.4 0v1.4"/>
+            <path d="M12.8 13.8a3.2 3.2 0 0 1 6.4 0v2.4"/>
+            <path d="M14.8 13.8a1.2 1.2 0 0 1 2.4 0v3.2"/>
+            <path d="M11 16.6c.4 2.3 1.5 4 2.9 5.3"/>
+          </g>
+          <circle cx="20.4" cy="18.9" r="4.4" fill="var(--bg)" stroke="url(#lgSide)" stroke-width="1.5"/>
+          <path d="M18 18.9a2.4 2.4 0 0 1 4.8 0" fill="none" stroke="url(#lgSide)" stroke-width=".8" stroke-linecap="round" opacity=".8"/>
+          <line x1="23.7" y1="22.2" x2="27.4" y2="25.8" stroke="url(#lgSide)" stroke-width="1.9" stroke-linecap="round"/>
         </svg>
       </div>
       <div>
@@ -36,7 +41,8 @@
     <div class="side-foot">
       <div class="acct" id="sideAccount">—</div>
       <div class="acct" id="sideRole" style="font-size:11px;margin-bottom:6px"></div>
-      <a class="logout" href="{{ url_for('logout') }}">ออกจากระบบ</a>
+      <div class="acct" id="sideVersion" style="font-size:10.5px;color:var(--mut2);margin-bottom:6px"></div>
+      <a class="logout" id="btnLogout" href="#">ออกจากระบบ</a>
     </div>
   </aside>
 
@@ -55,9 +61,18 @@
         <div class="rb-prog"><div class="rb-bar" id="rbBar"></div></div>
         <div class="rb-num" id="rbNum">0/0</div>
         <button class="btn-ghost" id="btnConfirmLogin">เริ่มค้นหา</button>
+        <button class="btn-primary" id="btnNextStep" style="width:auto;margin:0;padding:9px 16px">ทำขั้นต่อไป ▶</button>
+        <button class="btn-ghost" id="btnAutoMode">อัตโนมัติ ⏩</button>
         <button class="btn-danger" id="btnStop">หยุด</button>
+        <button class="btn-ghost" id="btnCloseBrowser">ปิดเบราว์เซอร์ ✕</button>
       </div>
     </div>
+
+    <!-- แจ้งเตือนเมื่อบันทึกผลลงไฟล์ไม่สำเร็จ / บันทึกไปไฟล์สำรอง -->
+    <div id="saveAlert" class="hidden"></div>
+
+    <!-- แจ้งเตือนมีเวอร์ชันใหม่ (ตรวจอัตโนมัติตอนเปิดแอป — กดอัปเดตเอง) -->
+    <div id="updateNotify" class="hidden"></div>
 
     <!-- DASHBOARD + REPORTS merged -->
     <section class="view" id="view-dashboard">
@@ -65,7 +80,9 @@
         <h1>แดชบอร์ด</h1>
         <div style="display:flex;align-items:center;gap:12px">
           <select id="monthSel" class="field-sm"></select>
+          <span id="adjBadge" class="badge b-amber hidden" title="จำนวนบางส่วนถูกแก้ไขโดย Super Admin">✎ แก้ไขจำนวนแล้ว</span>
           <button class="btn-ghost btn-sm" id="btnManual">📖 คู่มือการใช้งาน</button>
+          <button class="btn-ghost btn-sm admin-only hidden" id="btnEditSummary">✎ แก้ไขจำนวน</button>
           <button class="btn-danger btn-sm" id="btnClearSearches">🧹 ล้างข้อมูลการค้น</button>
           <div class="vh-sub" id="todayStr"></div>
         </div>
@@ -122,20 +139,24 @@
             <p><b>แบบโปรแกรมเดสก์ท็อป:</b> ดับเบิลคลิกไอคอน <span class="kbd">CRIMES AUTO</span> บนเดสก์ท็อป โปรแกรมจะเปิดเป็นหน้าต่างของตัวเอง</p>
             <p><b>แบบเว็บ:</b> เปิดเบราว์เซอร์ไปที่ <span class="kbd">http://127.0.0.1:8770</span></p>
             <p>ครั้งแรกสุดของเครื่องจะให้สร้าง <b>บัญชี Super Admin</b> (ผู้ดูแล) ก่อน 1 บัญชี จากนั้นเข้าสู่ระบบด้วยชื่อผู้ใช้และรหัสผ่าน</p>
+            <p>ติ๊ก <b>"จดจำการเข้าใช้งานบนเครื่องนี้"</b> ตอนล็อกอิน เพื่อคงล็อกอินไว้ 30 วัน (ไม่ต้องพิมพ์รหัสใหม่ทุกครั้งบนเครื่องส่วนตัว) — ถ้าเป็นเครื่องที่ใช้ร่วมกัน ไม่ควรติ๊ก</p>
+            <div class="manual-tip">🖥 โปรแกรมทำงานบนเครื่องของคุณเท่านั้น และเปิด Chrome จริงของเครื่องในการค้น (ไม่ใช่โหมดหุ่นยนต์) เพื่อให้ใช้งานได้เหมือนคนกดค้นเอง</div>
           </div>
 
           <div class="manual-sec">
             <h3>🔎 2. ค้นหาอัตโนมัติ (ฟีเจอร์หลัก)</h3>
             <p>ไปที่เมนู <b>"อัปโหลด &amp; ค้นหา"</b> แล้วทำตามขั้นตอน:</p>
             <ol>
-              <li><b>ขั้นที่ 1:</b> ระบุคอลัมน์เลขบัตรประชาชนในไฟล์ Excel (เช่น <span class="kbd">B</span>) → กดถัดไป</li>
-              <li><b>ขั้นที่ 2:</b> ระบุคอลัมน์ที่จะเขียนผลคดี (เช่น <span class="kbd">F</span>), แถวเริ่ม–แถวจบ, ติ๊ก "ไม่ใส่ปี" ถ้าต้องการ → กดถัดไป</li>
-              <li><b>ขั้นที่ 3:</b> ลากไฟล์ <span class="kbd">.xlsx</span> มาวาง หรือกดเลือกไฟล์</li>
-              <li>กด <b>"▶ เริ่มค้นหา"</b> → ระบบจะเปิด Chrome ขึ้นมา</li>
+              <li><b>ลากไฟล์ <span class="kbd">.xlsx</span> มาวาง</b> (หรือกดเลือกไฟล์) — ระบบจะ <b>ตรวจหาคอลัมน์เลขบัตรประชาชน 13 หลักให้อัตโนมัติ</b> และเลือกคอลัมน์เขียนผลให้เอง พร้อม <b>🧠 จดจำรูปแบบไฟล์</b> ไว้ ครั้งต่อไปที่เป็นรูปแบบเดิมจะจับคอลัมน์ให้ทันที</li>
+              <li>ถ้าต้องการกำหนดคอลัมน์เอง/แถวเริ่ม–จบ/ไม่ใส่ปี ให้เปิด <b>"⚙ ตัวเลือกขั้นสูง"</b> (ปกติไม่ต้องแตะ)</li>
+              <li>กด <b>"▶ เริ่มค้นหา"</b> → ปุ่มจะ<b>เปลี่ยนเป็นสีเทากดไม่ได้</b> (กดได้อีกเมื่อเพิ่มไฟล์ใหม่ หรือกด "เริ่มรอบใหม่") จากนั้นระบบเปิด Chrome ขึ้นมา</li>
               <li>ครั้งแรกให้ <b>ล็อกอินเว็บ CRIMES เอง</b> ในหน้าต่าง Chrome แล้วกด <b>"เริ่มค้นหา"</b> ที่แถบสถานะด้านบน</li>
-              <li>ระบบค้นทีละเลขบัตรอัตโนมัติ เขียนผลคดีกลับลง Excel (ระบายสี เหลือง=พบ / แดง=เลขบัตรผิด)</li>
-              <li>เสร็จแล้วกดปุ่ม <b>Download</b> (สีเขียว) เพื่อดึงไฟล์ผลกลับ</li>
+              <li>ระบบค้นทีละเลขบัตรอัตโนมัติ (หน่วงเวลาเหมือนคนกดเอง) เขียนผลคดีกลับลง Excel (ระบายสี เหลือง=เติมศูนย์นำ / แดง=เลขที่ระบบคืนไม่ตรง)</li>
+              <li>ค้นครบทุกแถวแล้ว ระบบจะ <b>💾 เซฟไฟล์ผลไปที่โฟลเดอร์ Downloads ให้อัตโนมัติ</b> (ตั้งชื่อตามจำนวนรายชื่อ) · หรือกดปุ่ม <b>Download</b> (สีเขียว) ที่คิวเพื่อดึงไฟล์เองก็ได้</li>
+              <li>ต้องการรับไฟล์ชุดใหม่ กดปุ่ม <b>"🔄 เริ่มรอบใหม่"</b> เพื่อล้างคิว+ไฟล์ที่ค้างไว้ให้พร้อมรับไฟล์ใหม่ — <b>ประวัติการค้นทั้งหมดยังถูกเก็บไว้เหมือนเดิม</b></li>
             </ol>
+            <div class="manual-note">หากไฟล์ต้นฉบับถูกเปิดค้างใน Excel ระหว่างค้น ระบบจะแจ้งเตือนแถบสีเหลือง/แดงด้านบน (บันทึกไปไฟล์สำรอง หรือบันทึกไม่ได้) — ให้ปิดไฟล์ Excel แล้วกดเริ่มค้นใหม่ ระบบจะทำต่อจากเดิม</div>
+            <div class="manual-tip">🔎 <b>โหมดทีละขั้น (Step-by-step):</b> ติ๊กช่อง "โหมดทีละขั้น" ก่อนกดเริ่มค้นหา ระบบจะหยุดรอให้กด <b>"ทำขั้นต่อไป ▶"</b> ทีละสเต็ป (เปิดหน้า → กรอกเลขบัตร → ติ๊กคดีอาญา → กดค้นหา → อ่านผล → เปิดคดี → บันทึก) เพื่อดูว่าติดตรงไหน · กด <b>"อัตโนมัติ ⏩"</b> เพื่อเดินต่อเองจนจบเมื่อมั่นใจแล้ว · เมื่อค้นเสร็จ <b>เบราว์เซอร์จะเปิดค้างไว้</b> จนกว่าจะกด <b>"ปิดเบราว์เซอร์ ✕"</b></div>
             <div class="manual-note">⚠ การค้นอัตโนมัติทำงานที่ฝั่งโปรแกรม (เปิด Chrome จริงเพื่อค้นเว็บ CRIMES) — ต้องเปิดโปรแกรมจากไอคอนเดสก์ท็อป หรือ URL ของเซิร์ฟเวอร์เท่านั้น (ห้ามดับเบิลคลิกไฟล์ HTML ตรงๆ)</div>
           </div>
 
@@ -143,6 +164,7 @@
             <h3>📊 3. แดชบอร์ด</h3>
             <p>สรุปผลรายเดือน: จำนวนค้นทั้งหมด, พบคดี, จำนวนคดีรวม, ไม่พบ พร้อมกราฟแยกประเภท/รายวัน และกิจกรรมล่าสุด</p>
             <p>เลือกเดือนที่มุมขวาบนเพื่อดูย้อนหลัง · การ์ด <b>"การเงินของฉัน"</b> แสดงยอดค้น/ยอดเงินของคุณและทีมที่สังกัด</p>
+            <div class="manual-tip">✎ <b>แก้ไขจำนวน (Super Admin):</b> กดปุ่ม "✎ แก้ไขจำนวน" เพื่อปรับตัวเลขบนแดชบอร์ด (ค้นทั้งหมด/พบ/ไม่พบ/ผิดพลาด/จำนวนคดี) รายเดือน — ต้องใส่ <b>รหัสยืนยัน</b> (รหัสเดียวกับล้างข้อมูลทั้งหมด) · เว้นช่องว่าง=ใช้ค่าจริง · กด "คืนค่าจริง" เพื่อยกเลิกการแก้ไข · มีผลเฉพาะการแสดงผล ไม่กระทบข้อมูลการค้นจริง</div>
           </div>
 
           <div class="manual-sec">
@@ -191,18 +213,54 @@
           </div>
 
           <div class="manual-sec">
-            <h3>📦 10. ติดตั้งลงเครื่องอื่น <span class="kbd">ผู้ดูแล</span></h3>
+            <h3>📦 10. ติดตั้งลงเครื่องอื่น (ออฟไลน์ 100%) <span class="kbd">ผู้ดูแล</span></h3>
             <ol>
-              <li>ก๊อปโฟลเดอร์ <span class="kbd">CRIMES-AUTO-Setup</span> ทั้งโฟลเดอร์ไปเครื่องปลายทาง</li>
+              <li>ก๊อปโฟลเดอร์ <span class="kbd">CRIMES_AUTO</span> (หรือแตกไฟล์ <span class="kbd">CRIMES_AUTO_offline.zip</span>) ไปเครื่องปลายทาง — แนะนำแตกไฟล์ไว้ที่พาธสั้นๆ เช่น <span class="kbd">C:\</span></li>
               <li>ดับเบิลคลิก <span class="kbd">ติดตั้ง.bat</span></li>
               <li>ใส่ <b>รหัสติดตั้ง</b> (พิมพ์แล้วจะไม่แสดงบนหน้าจอ) แล้วกด Enter</li>
-              <li>รอจนติดตั้งเสร็จ (ครั้งแรกจะโหลดเบราว์เซอร์ Chromium — ต้องต่อเน็ต)</li>
+              <li>รอจนติดตั้งเสร็จ (<b>ก๊อปไฟล์อย่างเดียว ไม่ต้องต่อเน็ต</b>)</li>
               <li>เปิดโปรแกรมจากไอคอน <b>CRIMES AUTO</b> ที่ขึ้นบนเดสก์ท็อป</li>
             </ol>
-            <p class="manual-tip">ไม่ต้องลง Python — มาพร้อมในตัว · รองรับ Windows 10/11 · เครื่องใหม่เริ่มจากศูนย์ (สร้างบัญชี Super Admin ใหม่ ไม่มีข้อมูลเครื่องเดิมติดไป)</p>
+            <p class="manual-tip">ไม่ต้องลง Python / ไม่ต้องมี Google Chrome / ไม่ต้องต่อเน็ต — มาพร้อมในตัว · รองรับ Windows 10/11 · เครื่องใหม่เริ่มจากศูนย์ (สร้างบัญชี Super Admin ใหม่ ไม่มีข้อมูลเครื่องเดิมติดไป)</p>
+          </div>
+
+          <div class="manual-sec">
+            <h3>🔄 11. อัปเดตโปรแกรม</h3>
+            <p>ดูเวอร์ชันปัจจุบันได้ที่มุมล่างซ้าย และที่ <b>ตั้งค่า → 🔄 อัปเดตโปรแกรม</b> · เมื่อมีเวอร์ชันใหม่ ระบบจะ <b>เด้งแจ้งเตือนอัตโนมัติตอนเปิดแอป</b></p>
+            <p><b>วิธีที่ 1 (ง่ายสุด — ออนไลน์):</b> กดปุ่ม <b>"⬇ อัปเดตเดี๋ยวนี้"</b> ที่แถบแจ้งเตือน หรือที่หน้าตั้งค่า → ระบบดาวน์โหลดและติดตั้งให้อัตโนมัติ แล้วปิด-เปิดโปรแกรมใหม่</p>
+            <p><b>วิธีที่ 2 (ออฟไลน์):</b> รับไฟล์ <span class="kbd">CRIMES_AUTO_update_vX.zip</span> → แตกไฟล์ → ดับเบิลคลิก <b>อัปเดต.bat</b></p>
+            <div class="manual-tip">ทั้งสองวิธี <b>เก็บบัญชี/ประวัติ/การตั้งค่าเดิมไว้ครบ</b> (แทนที่เฉพาะโค้ด) · ผู้ดูแลตั้ง URL ตรวจสอบอัปเดตได้ที่หน้าตั้งค่า</div>
           </div>
 
         </div>
+      </div>
+    </div>
+
+    <!-- แก้ไขจำนวนบนแดชบอร์ด (Super Admin) -->
+    <div id="summaryAdjModal" class="modal-overlay hidden">
+      <div class="modal-box">
+        <div class="modal-title">✎ แก้ไขจำนวน (แดชบอร์ด)</div>
+        <div class="hint" id="summaryAdjRaw" style="margin:0 0 10px"></div>
+        <div class="cfg" style="grid-template-columns:1fr 1fr">
+          <label>ค้นทั้งหมด <input id="adjTotal" type="number" min="0" placeholder="ค่าจริง"></label>
+          <label>พบคดี <input id="adjFound" type="number" min="0" placeholder="ค่าจริง"></label>
+          <label>จำนวนคดีรวม <input id="adjCases" type="number" min="0" placeholder="ค่าจริง"></label>
+          <label>ไม่พบคดี <input id="adjNotfound" type="number" min="0" placeholder="ค่าจริง"></label>
+          <label>ผิดพลาด <input id="adjError" type="number" min="0" placeholder="ค่าจริง"></label>
+        </div>
+        <label class="set-row" style="margin-top:10px">หมายเหตุ (ถ้ามี)
+          <input id="adjSumNote" class="field" placeholder="เช่น ปรับยอดสิ้นเดือน">
+        </label>
+        <label class="set-row" style="margin-bottom:0">🔒 รหัสยืนยัน (เดียวกับล้างข้อมูลทั้งหมด)
+          <input id="adjSumCode" class="field" type="password" placeholder="ใส่รหัสเพื่อบันทึก">
+        </label>
+        <div class="modal-actions">
+          <button class="btn-primary" id="btnAdjSumSave" style="width:auto;padding:10px 24px">บันทึก</button>
+          <button class="btn-ghost" id="btnAdjSumReset">คืนค่าจริง</button>
+          <button class="btn-ghost" id="btnAdjSumCancel">ยกเลิก</button>
+        </div>
+        <div class="hint" id="adjSumMsg"></div>
+        <div class="sec-note" style="margin-top:10px">เว้นช่องว่าง = ใช้ค่าจริงของช่องนั้น · กรอกเฉพาะช่องที่ต้องการแก้ · มีผลเฉพาะการแสดงผล ไม่กระทบข้อมูลการค้นจริง</div>
       </div>
     </div>
 
@@ -213,57 +271,43 @@
         <div class="card">
           <div class="card-h">ตั้งค่า &amp; เพิ่มไฟล์</div>
 
-          <!-- Step 1 -->
-          <div class="step-box" id="step1">
-            <div class="step-label"><span class="step-num">1</span> เลือกคอลัมน์เลขบัตร</div>
-            <label class="set-row" style="margin-top:8px">
-              <input id="cfgId" class="field" value="B" maxlength="2" placeholder="เช่น B">
-            </label>
-            <button class="btn-primary" id="btnStep1">ถัดไป →</button>
-          </div>
-
-          <!-- Step 2 -->
-          <div class="step-box step-disabled" id="step2">
-            <div class="step-label"><span class="step-num">2</span> เลือกคอลัมน์เขียนผล</div>
-            <label class="set-row" style="margin-top:8px">
-              <input id="cfgOut" class="field" value="F" maxlength="2" placeholder="เช่น F" disabled>
-            </label>
-            <div class="cfg" style="margin-top:8px">
-              <label>แถวเริ่ม <input id="cfgStart" value="2" type="number" min="1" disabled></label>
-              <label>แถวจบ <input id="cfgEnd" placeholder="สุดไฟล์" type="number" min="1" disabled></label>
-              <label class="chk"><input id="cfgNoYear" type="checkbox" disabled> ไม่ใส่ปี</label>
-            </div>
-            <button class="btn-primary" id="btnStep2" disabled>ถัดไป →</button>
-          </div>
-
-          <!-- Step 3 -->
-          <div class="step-box step-disabled" id="step3">
-            <div class="step-label"><span class="step-num">3</span> เพิ่มไฟล์ Excel</div>
-            <div id="dropzone" class="dropzone step-dropzone-disabled">
+          <!-- อัปโหลดไฟล์ — ตรวจจับคอลัมน์เลขบัตรประชาชน 13 หลักอัตโนมัติ -->
+          <div class="step-box" id="uploadBox">
+            <div class="step-label"><span class="step-num">＋</span> เพิ่มไฟล์ Excel</div>
+            <p class="muted" style="font-size:12.5px;margin:8px 0 12px">
+              ระบบจะตรวจหา <b>คอลัมน์เลขบัตรประชาชน 13 หลัก</b> ให้อัตโนมัติ — เพียงลากไฟล์มาวาง
+            </p>
+            <div id="dropzone" class="dropzone">
               <div class="dz-ic">⤓</div>
-              <div>ลากไฟล์ .xlsx มาวาง หรือ <label class="link">เลือกไฟล์<input type="file" id="fileInput" accept=".xlsx" hidden disabled></label></div>
+              <div>ลากไฟล์ .xlsx มาวาง หรือ <label class="link">เลือกไฟล์<input type="file" id="fileInput" accept=".xlsx" hidden></label></div>
             </div>
             <div id="uploadMsg" class="hint"></div>
+
+            <details style="margin-top:12px">
+              <summary style="cursor:pointer;font-size:12.5px;color:var(--acc)">⚙ ตัวเลือกขั้นสูง (ไม่จำเป็น — ปกติปล่อยว่างให้ตรวจอัตโนมัติ)</summary>
+              <div class="cfg" style="margin-top:10px">
+                <label>คอลัมน์เลขบัตร <input id="cfgId" maxlength="2" placeholder="อัตโนมัติ"></label>
+                <label>คอลัมน์เขียนผล <input id="cfgOut" maxlength="2" placeholder="อัตโนมัติ"></label>
+                <label>แถวเริ่ม <input id="cfgStart" type="number" min="1" placeholder="อัตโนมัติ"></label>
+                <label>แถวจบ <input id="cfgEnd" placeholder="สุดไฟล์" type="number" min="1"></label>
+                <label class="chk"><input id="cfgNoYear" type="checkbox"> ไม่ใส่ปี</label>
+              </div>
+            </details>
           </div>
         </div>
 
         <div class="card">
           <div class="card-h">คิวไฟล์ที่จะค้น</div>
           <div id="queueList" class="queue"></div>
-          <div class="speed-box">
-            <div class="speed-head">
-              <span>⚡ ความเร็วการค้น</span>
-              <span id="speedText" class="speed-tag">—</span>
-            </div>
-            <input id="cfgSpeed" type="range" min="1" max="5" step="1" value="2" class="speed-range">
-            <div class="speed-scale"><span>🐢 ช้า (สมจริงสุด)</span><span>เร็ว 🐇</span></div>
-            <div class="hint">ทุกระดับยังหน่วงเวลาแบบมนุษย์ค้นเอง — ยิ่งช้ายิ่งเลี่ยงการตรวจจับ</div>
-          </div>
           <div class="row-actions">
             <input id="acctInput" class="field-sm" placeholder="บัญชี CRIMES ผู้ค้น (เว้นว่าง=ตรวจอัตโนมัติ)">
             <button class="btn-primary" id="btnStart" disabled>▶ เริ่มค้นหา</button>
+            <button class="btn-ghost" id="btnReset" title="ล้างคิว+ไฟล์ที่ค้างไว้ ให้พร้อมรับไฟล์ใหม่ (ประวัติยังอยู่ครบ)">🔄 เริ่มรอบใหม่</button>
             <button class="btn-ghost" id="btnClearQ">ล้างคิว</button>
           </div>
+          <label class="remember-row" style="margin-top:10px" title="ระบบจะหยุดรอให้กด 'ทำขั้นต่อไป' ทีละสเต็ป เพื่อดูจุดที่ผิดพลาด">
+            <input id="cfgStepMode" type="checkbox"> <span>🔎 โหมดทีละขั้น (Step-by-step) — เดินทีละสเต็ปเพื่อดูจุดที่ผิดพลาด</span>
+          </label>
         </div>
       </div>
       <div class="card">
@@ -458,6 +502,21 @@
         </div>
       </div>
 
+      <!-- อัปเดตโปรแกรม -->
+      <div class="card" style="margin-bottom:18px">
+        <div class="card-h">🔄 อัปเดตโปรแกรม</div>
+        <div style="display:flex;align-items:center;gap:12px;flex-wrap:wrap">
+          <span>เวอร์ชันปัจจุบัน: <b id="curVersion">—</b></span>
+          <button class="btn-ghost btn-sm" id="btnCheckUpdate">ตรวจสอบอัปเดต</button>
+          <button class="btn-primary btn-sm hidden" id="btnDoUpdate" style="width:auto;margin:0;padding:6px 16px">⬇ อัปเดตเดี๋ยวนี้ (ออนไลน์)</button>
+          <span id="updateMsg" class="hint" style="margin:0"></span>
+        </div>
+        <label class="set-row admin-only hidden" style="margin-top:14px">URL ตรวจสอบอัปเดต (Super Admin — ชี้ไปยังไฟล์ manifest .json)
+          <input id="setUpdateUrl" class="field" placeholder="เช่น https://.../crimes-latest.json">
+        </label>
+        <div class="sec-note">วิธีอัปเดต: ดาวน์โหลดไฟล์อัปเดต (CRIMES_AUTO_update_vX.zip) แตกไฟล์ แล้วดับเบิลคลิก <b>อัปเดต.bat</b> — โปรแกรมจะแทนที่เฉพาะโค้ด <b>โดยเก็บบัญชี/ประวัติ/การตั้งค่าเดิมไว้ครบ</b></div>
+      </div>
+
       <!-- ความปลอดภัย / Danger zone (admin only) -->
       <div class="grid2 admin-only hidden">
         <div class="card">
@@ -479,6 +538,6 @@
     </section>
   </main>
 </div>
-<script src="{{ url_for('static', filename='app.js') }}"></script>
+<script src="static/app.js"></script>
 </body>
 </html>
