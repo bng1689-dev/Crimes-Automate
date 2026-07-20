@@ -15,6 +15,21 @@ if ($ver) { Write-Host ("   เวอร์ชัน: {0}" -f $ver) }
 Write-Host "============================================"
 Write-Host ""
 
+# ---- ตรวจว่าเป็นชุดติดตั้งเต็ม (offline) จริง — ต้องมี runtime\ (Python ในตัว) ----
+# กันกรณีผู้ใช้โหลด "ซอร์สโค้ด" จาก GitHub (ไม่มี runtime\ / browsers\) มาติดตั้งตรง ๆ
+if (-not (Test-Path (Join-Path $Src "runtime\python.exe"))) {
+    Write-Host "[X] นี่ไม่ใช่ชุดติดตั้งเต็ม (offline package) — ไม่พบ runtime\ (Python ในตัว)" -ForegroundColor Red
+    Write-Host "    ไฟล์ที่คุณมีคือ 'ซอร์สโค้ด' จาก GitHub ซึ่งยังไม่มี runtime และ browsers ที่แถมมา" -ForegroundColor Yellow
+    Write-Host "    จึงใช้ติดตั้งตรง ๆ ไม่ได้" -ForegroundColor Yellow
+    Write-Host ""
+    Write-Host "    วิธีที่ถูกต้อง:" -ForegroundColor Cyan
+    Write-Host "      1) สร้างชุดติดตั้งด้วย build.ps1 บนเครื่องที่ตั้งค่าไว้แล้ว -> ได้ dist\CRIMES_AUTO_offline.zip" -ForegroundColor Cyan
+    Write-Host "      2) ก๊อป/แตกไฟล์ CRIMES_AUTO_offline.zip นั้น แล้วดับเบิลคลิก ติดตั้ง.bat ในโฟลเดอร์ที่แตกออกมา" -ForegroundColor Cyan
+    Write-Host ""
+    Read-Host "กด Enter เพื่อปิด"
+    exit 1
+}
+
 # ---- ตรวจรหัสติดตั้ง (พิมพ์แล้วไม่แสดงบนหน้าจอ) ----
 $sec = Read-Host ">> รหัสติดตั้ง" -AsSecureString
 $code = [Runtime.InteropServices.Marshal]::PtrToStringAuto(
@@ -44,8 +59,13 @@ Copy-Item (Join-Path $Src "icon.ico") (Join-Path $Install "icon.ico") -Force -Er
 
 # ---- ถ้าไม่มีเบราว์เซอร์แถมมา ค่อยลองดาวน์โหลด (ต้องต่อเน็ต) ----
 if (-not (Test-Path (Join-Path $Install "browsers"))) {
-    Write-Host "  - ไม่พบ browsers ในชุดติดตั้ง — ลองดาวน์โหลด Chromium (ต้องต่อเน็ต)..."
-    & (Join-Path $Install "runtime\python.exe") -m playwright install chromium
+    $pyExe = Join-Path $Install "runtime\python.exe"
+    if (Test-Path $pyExe) {
+        Write-Host "  - ไม่พบ browsers ในชุดติดตั้ง — ลองดาวน์โหลด Chromium (ต้องต่อเน็ต)..."
+        & $pyExe -m playwright install chromium
+    } else {
+        Write-Host "  [!] ไม่พบทั้ง browsers และ runtime\python.exe — ข้ามการดาวน์โหลด (ชุดติดตั้งไม่ครบ)" -ForegroundColor Yellow
+    }
 }
 
 # ---- สร้างไอคอนบนเดสก์ท็อป ----
