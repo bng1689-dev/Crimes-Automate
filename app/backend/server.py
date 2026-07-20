@@ -1,6 +1,7 @@
 """CRIMES Search — เว็บแอปควบคุมการค้นอัตโนมัติ (รันบนเครื่องผู้ใช้)
 ระบบสมาชิก Super Admin + Member พร้อมระบบคิดค่าใช้จ่าย
 """
+import hashlib
 import json
 import re
 import shutil
@@ -91,6 +92,21 @@ def current_user():
     return None
 
 
+def _client_ip():
+    fwd = request.headers.get("X-Forwarded-For", "")
+    return (fwd.split(",")[0].strip() if fwd else request.remote_addr) or ""
+
+
+def _audit(action, detail="", username=None):
+    """บันทึก audit — ใช้ผู้ใช้ปัจจุบันใน session เว้นแต่ส่ง username มาเอง (เช่น login ล้มเหลว)"""
+    db.log_audit(
+        action, detail,
+        user_id=session.get("user_id") or 0,
+        username=username if username is not None else (session.get("username") or ""),
+        ip=_client_ip(),
+    )
+
+
 @app.after_request
 def no_cache(resp):
     resp.headers["Cache-Control"] = "no-store"
@@ -174,6 +190,7 @@ def api_login():
     pw = data.get("password", "")
     user = db.verify_user(username, pw)
     if not user:
+        _audit("login_failed", f"username={username}", username=username)
         return jsonify({"error": "ชื่อผู้ใช้หรือรหัสผ่านไม่ถูกต้อง"}), 401
     session["user_id"] = user["id"]
     session["username"] = user["username"]
@@ -181,6 +198,7 @@ def api_login():
     session["display_name"] = user["display_name"]
     # จดจำการเข้าใช้งาน CRIMES AUTO ถ้าผู้ใช้เลือก (คงล็อกอินได้นานตาม permanent_session_lifetime)
     session.permanent = bool(data.get("remember"))
+    _audit("login", f"role={user['role']}")
     return jsonify({"ok": True})
 
 
@@ -205,11 +223,13 @@ def api_setup():
     session["role"] = "super_admin"
     session["display_name"] = display
     session.permanent = False
+    _audit("setup_superadmin", f"username={username}")
     return jsonify({"ok": True})
 
 
 @app.route("/api/logout", methods=["POST"])
 def api_logout():
+    _audit("logout")
     session.clear()
     return jsonify({"ok": True})
 
@@ -239,6 +259,7 @@ def api_set_action_code():
     if code and len(code) < 4:
         return jsonify({"error": "รหัสอย่างน้อย 4 ตัว"}), 400
     db.set_action_code(code)
+    _audit("set_action_code", "cleared" if not code else "updated")
     return jsonify({"ok": True, "has_code": db.has_action_code()})
 
 
@@ -253,6 +274,7 @@ def api_clear_searches():
     else:
         db.clear_search_history(user_id=session.get("user_id"))
         scope = "self"
+    _audit("clear_searches", f"scope={scope}")
     return jsonify({"ok": True, "scope": scope})
 
 
@@ -273,6 +295,7 @@ def api_clear_all():
             removed += 1
         except OSError:
             pass
+    _audit("clear_all", f"uploads_removed={removed}")
     return jsonify({"ok": True, "uploads_removed": removed})
 
 
@@ -720,10 +743,33 @@ def api_version():
     return jsonify(out)
 
 
-def _apply_update_from_zip(zippath, dest_app):
+def _sha256_file(path, chunk=1 << 20):
+    """คำนวณ SHA-256 ของไฟล์ (อ่านทีละบล็อก รองรับไฟล์ใหญ่)"""
+    h = hashlib.sha256()
+    with open(path, "rb") as f:
+        for blk in iter(lambda: f.read(chunk), b""):
+            h.update(blk)
+    return h.hexdigest()
+
+
+def _apply_update_from_zip(zippath, dest_app, expected_sha256=None):
     """แตกไฟล์ชุดอัปเดต แล้วก๊อปโฟลเดอร์ app ทับของเดิม (เก็บ data/uploads เดิมไว้)
-    คืนเลขเวอร์ชันใหม่ที่ติดตั้ง"""
+    คืนเลขเวอร์ชันใหม่ที่ติดตั้ง
+
+    expected_sha256: ถ้าระบุ (มาจากช่อง sha256 ใน manifest) จะตรวจ integrity ของไฟล์
+    ก่อนแตก — ไม่ตรงจะยกเลิกทันที กันไฟล์อัปเดตถูกแก้ไข/สลับ/ดาวน์โหลดไม่ครบ
+    """
     zippath = Path(zippath)
+    # ตรวจ integrity ก่อนแตกไฟล์ (สำคัญ: กันการติดตั้งโค้ดที่ถูกดัดแปลง)
+    if expected_sha256:
+        actual = _sha256_file(zippath)
+        if actual.lower() != str(expected_sha256).strip().lower():
+            raise ValueError(
+                "checksum (SHA-256) ของไฟล์อัปเดตไม่ตรงกับที่ประกาศใน manifest — "
+                "ไฟล์อาจถูกแก้ไขหรือดาวน์โหลดไม่สมบูรณ์ · ยกเลิกการติดตั้งเพื่อความปลอดภัย")
+    else:
+        print("[update][!] manifest ไม่มีช่อง sha256 — ข้ามการตรวจ integrity "
+              "(แนะนำให้ใส่ sha256 ของไฟล์ .zip ใน manifest เพื่อความปลอดภัย)")
     if not zipfile.is_zipfile(zippath):
         raise ValueError("ไฟล์ที่ดาวน์โหลดไม่ใช่ .zip (ตรวจลิงก์ดาวน์โหลดใน manifest)")
     exdir = zippath.parent / "ex"
@@ -780,22 +826,24 @@ def api_update_apply():
             return jsonify({"error": f"ตรวจสอบอัปเดตออนไลน์ไม่ได้: {str(e)[:120]}"}), 502
         latest = str(manifest.get("version", "")).strip()
         dl = str(manifest.get("url", "")).strip()
+        sha = str(manifest.get("sha256", "")).strip()
         if not latest or not _version_gt(latest, config.APP_VERSION):
             return jsonify({"error": "ใช้เวอร์ชันล่าสุดอยู่แล้ว"}), 400
         if not dl:
             return jsonify({"error": "manifest ไม่มีลิงก์ดาวน์โหลด (ช่อง url)"}), 400
-        # ดาวน์โหลด + ติดตั้ง
+        # ดาวน์โหลด + ติดตั้ง (ตรวจ SHA-256 ก่อนติดตั้งถ้า manifest ระบุ sha256)
         tmpdir = Path(tempfile.mkdtemp(prefix="crimes_upd_"))
         try:
             zp = tmpdir / "update.zip"
             req = urllib.request.Request(dl, headers={"User-Agent": "CRIMES-AUTO-Updater"})
             with urllib.request.urlopen(req, timeout=90) as r, open(zp, "wb") as f:
                 shutil.copyfileobj(r, f)
-            new_ver = _apply_update_from_zip(zp, config.PROJECT_DIR)
+            new_ver = _apply_update_from_zip(zp, config.PROJECT_DIR, expected_sha256=sha or None)
         except Exception as e:
             return jsonify({"error": f"อัปเดตไม่สำเร็จ: {str(e)[:180]}"}), 500
         finally:
             shutil.rmtree(tmpdir, ignore_errors=True)
+        _audit("update_apply", f"{config.APP_VERSION} -> {new_ver}")
         # รีสตาร์ทอัตโนมัติ (ถ้ารันเป็นแอปเดสก์ท็อป) — หน่วง 1.5 วิให้ response ส่งถึงเบราว์เซอร์ก่อน
         restarting = callable(RESTART_HOOK)
         if restarting:
@@ -876,6 +924,7 @@ def api_admin_member_create():
         role = "member"
     try:
         uid = db.create_user(username, password, display_name=display_name, role=role)
+        _audit("member_create", f"username={username} role={role} id={uid}")
         return jsonify({"ok": True, "id": uid})
     except Exception as e:
         if "UNIQUE" in str(e):
@@ -907,11 +956,15 @@ def api_admin_member_update(uid):
         fields["rate_per_name"] = float(v) if v is not None and v != "" else None
     if fields:
         db.update_user(uid, **fields)
+    pw_changed = False
     if "password" in data and data["password"]:
         pw = data["password"]
         if len(pw) < 6:
             return jsonify({"error": "รหัสผ่านอย่างน้อย 6 ตัว"}), 400
         db.change_user_password(uid, pw)
+        pw_changed = True
+    changed = sorted(set(fields.keys()) | ({"password"} if pw_changed else set()))
+    _audit("member_update", f"id={uid} fields={','.join(changed) or 'none'}")
     return jsonify({"ok": True})
 
 
@@ -926,7 +979,23 @@ def api_admin_member_delete(uid):
     if target["role"] == "super_admin" and db.count_super_admins(exclude_id=uid) == 0:
         return jsonify({"error": "ลบไม่ได้ — ต้องมี Super Admin อย่างน้อย 1 คน"}), 400
     db.delete_user(uid)
+    _audit("member_delete", f"id={uid} username={target['username']}")
     return jsonify({"ok": True})
+
+
+@app.route("/api/admin/audit")
+@admin_required
+def api_admin_audit():
+    """บันทึกการตรวจสอบ (audit log) — เหตุการณ์สำคัญด้านความปลอดภัย/การจัดการ (Super Admin)"""
+    try:
+        limit = min(max(int(request.args.get("limit", 200)), 1), 1000)
+    except (TypeError, ValueError):
+        limit = 200
+    try:
+        offset = max(int(request.args.get("offset", 0)), 0)
+    except (TypeError, ValueError):
+        offset = 0
+    return jsonify({"entries": db.get_audit_log(limit=limit, offset=offset)})
 
 
 # ---------------- API: admin — billing ----------------
@@ -964,6 +1033,60 @@ def api_billing_summary():
         "total_amount": round(total_amount, 2),
         "rate": db.get_billing_rate(),
     })
+
+
+@app.route("/api/admin/billing/export")
+@admin_required
+def api_billing_export():
+    """ส่งออกสรุปการเงินรายเดือนเป็นไฟล์ Excel (.xlsx) ให้ดาวน์โหลด (Super Admin)"""
+    import io
+
+    import openpyxl
+    from openpyxl.styles import Alignment, Font
+
+    ym = request.args.get("ym", "")
+    months = db.available_months()
+    if not ym and months:
+        ym = months[0]
+    summary = db.billing_monthly_summary(ym) if ym else []
+
+    wb = openpyxl.Workbook()
+    ws = wb.active
+    ws.title = "สรุปการเงิน"
+    ws.append([f"สรุปการเงินประจำเดือน {ym or '(ทั้งหมด)'}"])
+    ws["A1"].font = Font(bold=True, size=14)
+    ws.append([])
+    headers = ["ลำดับ", "ชื่อผู้ใช้", "ชื่อที่แสดง", "จำนวนค้น",
+               "อัตรา/ชื่อ (บาท)", "ยอดเงิน (บาท)", "หมายเหตุ"]
+    ws.append(headers)
+    for cell in ws[ws.max_row]:
+        cell.font = Font(bold=True)
+    for i, s in enumerate(summary, 1):
+        note = (s.get("note") or "")
+        if s.get("adjusted"):
+            note = (note + " (ปรับยอด)").strip()
+        ws.append([i, s["username"], s.get("display_name", ""), s["count"],
+                   s["rate"], round(s["amount"], 2), note])
+    total_count = sum(s["count"] for s in summary)
+    total_amount = round(sum(s["amount"] for s in summary), 2)
+    ws.append([])
+    ws.append(["", "", "รวมทั้งหมด", total_count, "", total_amount, ""])
+    for cell in ws[ws.max_row]:
+        cell.font = Font(bold=True)
+    ws["F1"].alignment = Alignment(horizontal="right")
+    widths = [8, 18, 22, 12, 16, 16, 30]
+    for idx, w in enumerate(widths, 1):
+        ws.column_dimensions[openpyxl.utils.get_column_letter(idx)].width = w
+
+    bio = io.BytesIO()
+    wb.save(bio)
+    bio.seek(0)
+    _audit("billing_export", f"ym={ym or 'all'} members={len(summary)}")
+    return send_file(
+        bio, as_attachment=True,
+        download_name=f"สรุปการเงิน_{ym or 'all'}.xlsx",
+        mimetype="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet",
+    )
 
 
 @app.route("/api/admin/billing/adjust/<int:uid>", methods=["POST"])

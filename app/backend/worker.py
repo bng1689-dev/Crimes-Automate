@@ -254,6 +254,12 @@ class RunManager:
                         self.message = f"เปิดเบราว์เซอร์ไม่ได้: {str(e)[:200]}"
                     self._log(self.message)
                     return
+                # เตือนผู้ใช้ให้เห็นชัดถ้าตกไปใช้ Chromium สำรอง (เนียนน้อยกว่า Chrome จริง)
+                if getattr(engine, "LAST_LAUNCH_USED_FALLBACK", False):
+                    self._log("⚠ ใช้ Chromium สำรอง (ไม่พบ/เปิด Chrome ของเครื่องไม่ได้) — "
+                              "โหมดนี้ถูกตรวจจับว่าเป็นบอทง่ายกว่า Chrome จริง · "
+                              "แนะนำติดตั้ง/เปิด Google Chrome เพื่อความปลอดภัยสูงสุด")
+
                 page = ctx.pages[0] if ctx.pages else ctx.new_page()
                 page.goto(engine.SEARCH_URL)
 
@@ -481,6 +487,10 @@ class RunManager:
                 self.errors += 1
                 db.log_search(self.account, xlsx.name, row, normalized, "error", 0, msg, user_id=self.current_user_id)
                 self._log(f"[{row}] {db.mask_id(normalized)} → {msg[:60]}")
+                # เก็บหลักฐาน (ภาพ+HTML) ไว้ตรวจว่าเว็บ CRIMES เปลี่ยน DOM หรือไม่
+                shot = engine.capture_diagnostics(page, f"row{row}")
+                if shot:
+                    self._log(f"    (บันทึกหน้าจอ/HTML ไว้ที่ {shot})")
 
             since_save += 1
             if since_save >= 3:

@@ -1,0 +1,36 @@
+name: CI
+
+# รัน compile-check + ชุดทดสอบ (pytest) ทุกครั้งที่ push เข้า main และทุก pull request
+on:
+  push:
+    branches: [main]
+  pull_request:
+
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - name: Set up Python
+        uses: actions/setup-python@v5
+        with:
+          python-version: "3.11"
+          cache: pip
+
+      - name: Install dev dependencies
+        run: |
+          python -m pip install --upgrade pip
+          pip install -r requirements-dev.txt
+
+      # ตรวจว่าไฟล์ backend คอมไพล์ผ่าน (เทียบเท่าขั้น 1 ของ build.ps1)
+      # py_compile ไม่ import โมดูล จึงตรวจ desktop.py ได้แม้ไม่มี pywebview บน Linux
+      - name: Compile-check
+        run: |
+          python -m py_compile \
+            app/backend/config.py app/backend/db.py app/backend/auth.py \
+            app/backend/engine.py app/backend/worker.py app/backend/server.py \
+            app/desktop.py
+
+      - name: Run tests
+        run: pytest

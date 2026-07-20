@@ -30,6 +30,7 @@
       <button class="nav-item" data-view="history"><span class="ic">≡</span> ประวัติ</button>
       <button class="nav-item nav-admin hidden" data-view="members"><span class="ic">👥</span> สมาชิก</button>
       <button class="nav-item nav-admin hidden" data-view="billing"><span class="ic">฿</span> การเงิน</button>
+      <button class="nav-item nav-admin hidden" data-view="audit"><span class="ic">🛡</span> บันทึกตรวจสอบ</button>
       <button class="nav-item" data-view="settings"><span class="ic">⚙</span> ตั้งค่า</button>
     </nav>
     <div class="side-foot">
@@ -321,6 +322,7 @@
         <h1>การเงิน</h1>
         <div style="display:flex;align-items:center;gap:12px">
           <select id="billMonthSel" class="field-sm"></select>
+          <button class="btn-ghost btn-sm" id="btnExportBilling" title="ส่งออกสรุปรายสมาชิกของเดือนที่เลือกเป็นไฟล์ Excel">⬇ ส่งออก Excel</button>
         </div>
       </header>
 
@@ -409,6 +411,18 @@
           </div>
           <div id="teamMsg" class="hint"></div>
         </div>
+      </div>
+    </section>
+
+    <!-- AUDIT LOG (Super Admin) -->
+    <section class="view hidden" id="view-audit">
+      <header class="vh">
+        <h1>บันทึกตรวจสอบ</h1>
+        <button class="btn-ghost btn-sm" id="btnRefreshAudit" title="โหลดใหม่">↻ รีเฟรช</button>
+      </header>
+      <div class="card">
+        <div class="card-h">เหตุการณ์สำคัญด้านความปลอดภัย/การจัดการ (ใหม่→เก่า)</div>
+        <div id="auditTable" class="tablewrap"></div>
       </div>
     </section>
 

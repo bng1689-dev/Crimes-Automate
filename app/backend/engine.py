@@ -101,6 +101,10 @@ STEALTH_INIT_JS = r"""
 
 PROFILE_TAG = "crimes_auto_profile"   # ชื่อโฟลเดอร์โปรไฟล์เฉพาะของระบบ (ใช้ระบุ Chrome ของเราเท่านั้น)
 
+# True เมื่อ launch_browser() ครั้งล่าสุดต้องตกไปใช้ Chromium สำรอง (ไม่พบ/เปิด Chrome จริงไม่ได้)
+# ผู้เรียก (worker) อ่านค่านี้เพื่อเตือนผู้ใช้ว่ากำลังรันโหมดที่เนียนน้อยกว่า
+LAST_LAUNCH_USED_FALLBACK = False
+
 
 def kill_profile_browsers():
     """ปิดหน้าต่าง Chrome ที่ค้างอยู่ซึ่งใช้ 'โปรไฟล์ของระบบ' (.crimes_auto_profile)
@@ -148,6 +152,8 @@ def launch_browser(p, headless=False):
     ลำดับการเปิด: ใช้ Chrome ของเครื่อง (channel='chrome') ก่อน — โปรไฟล์เข้ากันได้และเนียนสุด,
     ถ้าเปิดไม่ได้จึงใช้ Chromium ของ Playwright เป็นตัวสำรอง (ถ้าติดตั้งไว้)
     """
+    global LAST_LAUNCH_USED_FALLBACK
+    LAST_LAUNCH_USED_FALLBACK = False
     kill_profile_browsers()
     clean_profile_lock()
     common = dict(
@@ -172,6 +178,7 @@ def launch_browser(p, headless=False):
             clean_profile_lock()
     if ctx is None:
         # สำรอง: Chromium ของ Playwright — เตือนให้ชัด เพราะลายนิ้วมือต่างจาก Chrome จริงมาก (ตรวจจับว่าเป็นบอทง่ายขึ้น)
+        LAST_LAUNCH_USED_FALLBACK = True
         print("[stealth][!] ใช้ Chromium สำรองแทน Chrome ของเครื่อง — ลายนิ้วมือเบราว์เซอร์จะดูเป็นบอทง่ายขึ้น "
               "โปรดติดตั้ง/เปิด Google Chrome เพื่อความเนียนสูงสุด")
         try:
@@ -560,6 +567,81 @@ def go_to_next_page(page):
     return bool(result)
 
 
+# ---- วินิจฉัยเมื่อเว็บ CRIMES เปลี่ยน DOM (เก็บหลักฐานไว้ตรวจภายหลัง) ----
+ID_INPUT_SELECTORS = ('#inputPid', 'input[placeholder="เลขบัตรประชาชน"]')
+
+
+def _diag_dir():
+    """โฟลเดอร์เก็บ diagnostics — ใต้ชั้นข้อมูลของ backend (data/diagnostics) ถ้าหาได้"""
+    try:
+        import config as _cfg
+        d = Path(_cfg.DATA_DIR) / "diagnostics"
+    except Exception:
+        d = USER_DATA_DIR / "diagnostics"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def _prune_diagnostics(d, keep_sets):
+    """เก็บชุด diagnostics ล่าสุดไว้ ~keep_sets ชุด (ต่อชุด ~3 ไฟล์: png/html/url) กันดิสก์บวม"""
+    try:
+        files = sorted(d.glob("*"), key=lambda p: p.name)
+        excess = len(files) - keep_sets * 3
+        for f in files[:max(0, excess)]:
+            try:
+                f.unlink()
+            except OSError:
+                pass
+    except Exception:
+        pass
+
+
+def capture_diagnostics(page, label="error", keep_sets=20):
+    """บันทึกภาพหน้าจอ + HTML + URL ของหน้าปัจจุบัน (best-effort — ไม่ throw)
+
+    ใช้เมื่อเกิดข้อผิดพลาดระหว่างค้น เพื่อให้ตรวจย้อนหลังได้ว่าเว็บ CRIMES
+    เปลี่ยนหน้า/เปลี่ยน DOM ไปอย่างไร · คืน path ไฟล์ภาพ (หรือ None ถ้าบันทึกไม่ได้เลย)
+    """
+    try:
+        d = _diag_dir()
+        safe = re.sub(r"[^0-9A-Za-z_.-]+", "_", str(label))[:40] or "error"
+        stem = f"{time.strftime('%Y%m%d-%H%M%S')}_{safe}"
+        png = d / f"{stem}.png"
+        html = d / f"{stem}.html"
+        saved_png = None
+        try:
+            page.screenshot(path=str(png))
+            saved_png = str(png)
+        except Exception:
+            pass
+        saved_html = None
+        try:
+            html.write_text(page.content(), encoding="utf-8")
+            saved_html = str(html)
+        except Exception:
+            pass
+        try:
+            (d / f"{stem}.url.txt").write_text(str(getattr(page, "url", "")), encoding="utf-8")
+        except Exception:
+            pass
+        _prune_diagnostics(d, keep_sets)
+        return saved_png or saved_html
+    except Exception:
+        return None
+
+
+def _find_id_input_selector(page):
+    """หา selector ของช่องกรอกเลขบัตรบนหน้าค้นหา — คืน selector หรือ None ถ้าไม่พบ
+    (None = หน้าเว็บ CRIMES เปลี่ยน DOM ไปแล้ว ไม่มีช่องกรอกเลขบัตรตามที่คาด)"""
+    for sel in ID_INPUT_SELECTORS:
+        try:
+            if page.locator(sel).count() > 0:
+                return sel
+        except Exception:
+            pass
+    return None
+
+
 def search_one_id(page, national_id, pause=None, note=None):
     """ค้นเลขบัตร 1 หมายเลข
 
@@ -575,13 +657,14 @@ def search_one_id(page, national_id, pause=None, note=None):
     page.goto(SEARCH_URL, wait_until="networkidle")
     sleep_range(0.3, 0.8)
 
-    # ช่องกรอกเลขบัตร: ใช้ id ที่แน่นอน (#inputPid), เผื่อ fallback ที่ placeholder
-    id_selector = '#inputPid'
-    try:
-        if page.locator(id_selector).count() == 0:
-            id_selector = 'input[placeholder="เลขบัตรประชาชน"]'
-    except Exception:
-        id_selector = 'input[placeholder="เลขบัตรประชาชน"]'
+    # self-check: หน้าค้นหาต้องมีช่องกรอกเลขบัตร — ถ้าไม่มี แปลว่าเว็บเปลี่ยน DOM
+    id_selector = _find_id_input_selector(page)
+    if not id_selector:
+        shot = capture_diagnostics(page, "no-id-input")
+        raise RuntimeError(
+            "หน้าค้นหา CRIMES เปลี่ยนไป — ไม่พบช่องกรอกเลขบัตร (#inputPid) "
+            "อาจต้องอัปเดต selector"
+            + (f" · บันทึกหลักฐานไว้ที่ {shot}" if shot else ""))
 
     if not P(f"กรอกเลขบัตร {_mask_id(national_id)} ในช่อง ({id_selector})"):
         return None
@@ -955,6 +1038,17 @@ def _process_row(page, ws, row, id_col, out_col, no_year):
         return "ok", "ไม่พบคดี"
 
 
+# ข้อความบ่งชี้ว่าเป็นข้อผิดพลาด 'ถาวร' — retry ไปก็ไม่หาย จึงไม่ควรเสียรอบยิงเว็บซ้ำ
+_PERMANENT_ERROR_HINTS = ("เปลี่ยนไป", "อัปเดต selector", "ใช้ไม่ได้")
+
+
+def is_retryable_error(msg):
+    """คืน False ถ้า error เป็นชนิดถาวร (เว็บเปลี่ยน DOM / เลขบัตรใช้ไม่ได้) ที่ retry แล้วก็ไม่สำเร็จ
+    คืน True สำหรับข้อผิดพลาดชั่วคราว (timeout, โหลดหน้าไม่ทัน ฯลฯ) ที่ควรลองใหม่"""
+    m = str(msg or "")
+    return not any(h in m for h in _PERMANENT_ERROR_HINTS)
+
+
 def process_file(page, job):
     xlsx = Path(job["path"]).resolve()
     if not xlsx.exists():
@@ -1056,7 +1150,10 @@ def process_file(page, job):
             err_msg = f"ERROR: {str(e)[:100]}"
             ws.cell(row=row, column=out_col).value = err_msg
             print(err_msg[:90])
-            error_rows.append(row)
+            shot = capture_diagnostics(page, f"row{row}")
+            if shot:
+                print(f"  (บันทึกหน้าจอ/HTML ไว้ที่ {shot})")
+            error_rows.append((row, err_msg))
             save_workbook(wb, xlsx)
             sleep_range(2, 4)
 
@@ -1067,11 +1164,15 @@ def process_file(page, job):
 
     save_workbook(wb, xlsx)
 
-    # Retry pass for errored rows
+    # Retry pass — เฉพาะ error ชั่วคราว (ข้าม error ถาวร เช่นเว็บเปลี่ยน DOM เพื่อไม่เสียรอบยิงเว็บ)
     if error_rows:
-        print(f"\n--- รอบ retry — {len(error_rows)} แถว ---")
+        retry_rows = [r for (r, m) in error_rows if is_retryable_error(m)]
+        permanent = [r for (r, m) in error_rows if not is_retryable_error(m)]
+        if permanent:
+            print(f"[!] ข้าม retry {len(permanent)} แถวที่เป็นข้อผิดพลาดถาวร (คงผลเดิมไว้): {permanent}")
+        print(f"\n--- รอบ retry — {len(retry_rows)} แถว ---")
         still_error = []
-        for r in error_rows:
+        for r in retry_rows:
             ws.cell(row=r, column=out_col).value = None
             print(f"[{r}] retry", end=" ... ", flush=True)
             try:

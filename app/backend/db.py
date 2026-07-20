@@ -163,6 +163,17 @@ def init_db():
                 note TEXT,
                 updated_at TEXT
             );
+
+            CREATE TABLE IF NOT EXISTS audit_log (
+                id INTEGER PRIMARY KEY AUTOINCREMENT,
+                ts TEXT NOT NULL,
+                user_id INTEGER DEFAULT 0,
+                username TEXT,
+                action TEXT NOT NULL,
+                detail TEXT,
+                ip TEXT
+            );
+            CREATE INDEX IF NOT EXISTS idx_audit_ts ON audit_log(ts);
             """
         )
         _maybe_add_column(c, "searches", "user_id", "INTEGER DEFAULT 0")
@@ -182,6 +193,36 @@ def _maybe_add_column(conn, table, col, typedef):
     cols = [r[1] for r in conn.execute(f"PRAGMA table_info({table})").fetchall()]
     if col not in cols:
         conn.execute(f"ALTER TABLE {table} ADD COLUMN {col} {typedef}")
+
+
+# ──────────────── audit log (เหตุการณ์สำคัญด้านความปลอดภัย/การจัดการ) ────────────────
+
+def log_audit(action, detail="", user_id=0, username="", ip=""):
+    """บันทึกเหตุการณ์สำคัญ (ล็อกอิน/ออก, อัปเดตโปรแกรม, ล้างข้อมูล, จัดการสมาชิก, ตั้งรหัสยืนยัน)
+
+    best-effort — ห้าม throw ออกไปทำให้การกระทำหลักล้ม
+    """
+    now = datetime.now().isoformat(timespec="seconds")
+    try:
+        with _lock, get_conn() as c:
+            c.execute(
+                "INSERT INTO audit_log(ts,user_id,username,action,detail,ip) VALUES(?,?,?,?,?,?)",
+                (now, int(user_id or 0), username or "", str(action),
+                 str(detail or "")[:500], str(ip or "")[:64]),
+            )
+    except Exception:
+        pass
+
+
+def get_audit_log(limit=200, offset=0):
+    """ดึงรายการ audit ล่าสุดก่อน (ใหม่→เก่า)"""
+    with get_conn() as c:
+        rows = c.execute(
+            "SELECT id,ts,user_id,username,action,detail,ip FROM audit_log "
+            "ORDER BY id DESC LIMIT ? OFFSET ?",
+            (int(limit), int(offset)),
+        ).fetchall()
+    return [dict(r) for r in rows]
 
 
 # ──────────────── user management ────────────────
