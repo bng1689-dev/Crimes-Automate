@@ -51,7 +51,11 @@ update-manifest.json   ป้ายบอกเวอร์ชันล่าส
 2. ดับเบิลคลิก **`ติดตั้ง.bat`** → ใส่รหัสติดตั้ง → ได้ไอคอน "CRIMES AUTO" บนเดสก์ท็อป
 
 ### ผู้ดูแล (สร้างชุดติดตั้ง/อัปเดต — บน Windows)
+> ⚠️ ซอร์สจาก GitHub **ยังติดตั้งตรง ๆ ไม่ได้** — ต้องเตรียม `runtime\` (Python ในตัว) + `browsers\` (Chromium) ก่อน (ไม่ได้เก็บใน repo เพราะ ~600MB)
 ```powershell
+# ครั้งแรกบนเครื่องที่ต่อเน็ต: เตรียม runtime\ + browsers\ (โหลด Python embeddable + ไลบรารี + Chromium)
+powershell -ExecutionPolicy Bypass -File setup-runtime.ps1
+
 # ชุดติดตั้งเต็ม + ชุดอัปเดต (เซ็น self-signed)
 powershell -ExecutionPolicy Bypass -File build.ps1
 # เฉพาะชุดอัปเดต (เบา/เร็ว เมื่อแก้แค่โค้ด)

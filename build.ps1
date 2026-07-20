@@ -30,7 +30,7 @@ function Ok($m)  { Write-Host "    [OK] $m" -ForegroundColor Green }
 function Warn($m){ Write-Host "    [!] $m" -ForegroundColor Yellow }
 function Die($m) { Write-Host "    [X] $m" -ForegroundColor Red; exit 1 }
 
-if (-not (Test-Path $Py)) { Die "ไม่พบ runtime\python.exe ($Py)" }
+if (-not (Test-Path $Py)) { Die "ไม่พบ runtime\python.exe ($Py) — รัน setup-runtime.ps1 ก่อน เพื่อเตรียม runtime\ + browsers\" }
 
 # ---------- 1) คอมไพล์ตรวจโค้ด Python ทั้งหมด ----------
 Info "1/7 คอมไพล์ตรวจโค้ด Python"
@@ -100,7 +100,7 @@ $excludeDirs = @(
     $BuildDir, $DistDir
 )
 # กันไฟล์ฝั่งผู้พัฒนา/สร้างชุด ไม่ให้หลุดเข้าชุดแจกจ่าย (build.ps1, build-update.ps1, ชุดทดสอบ ฯลฯ)
-robocopy $Root $Stage /E /XD @excludeDirs "__pycache__" ".pytest_cache" /XF "*.pyc" "build.ps1" "build-update.ps1" "requirements-dev.txt" "pytest.ini" /NFL /NDL /NJH /NJS /NP > $null
+robocopy $Root $Stage /E /XD @excludeDirs "__pycache__" ".pytest_cache" /XF "*.pyc" "build.ps1" "build-update.ps1" "setup-runtime.ps1" "requirements-dev.txt" "pytest.ini" /NFL /NDL /NJH /NJS /NP > $null
 if ($LASTEXITCODE -ge 8) { Die "ก๊อปไฟล์ staging ล้มเหลว (robocopy code $LASTEXITCODE)" }
 # build.ps1 เป็นเครื่องมือฝั่งผู้สร้าง ไม่ต้องแจกจ่าย (กันไว้อีกชั้น)
 Remove-Item (Join-Path $Stage "build.ps1") -Force -ErrorAction SilentlyContinue
