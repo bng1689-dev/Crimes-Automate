@@ -1,4 +1,4 @@
-<#
+﻿<#
   setup-runtime.ps1 — เตรียม runtime\ (Python ในตัว) + browsers\ (Chromium) จากศูนย์
 
   ใช้ครั้งแรกบนเครื่อง Windows ที่ "ต่ออินเทอร์เน็ต" ก่อนรัน build.ps1 ครั้งแรก
