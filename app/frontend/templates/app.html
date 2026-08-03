@@ -348,6 +348,30 @@
           </div>
         </div>
       </div>
+      <details class="card">
+        <summary style="cursor:pointer;font-weight:600;font-size:14px">🎬 บันทึกขั้นตอน — เก็บหน้าเว็บไว้ให้ผู้พัฒนาปรับ selector/ขั้นตอน</summary>
+        <div style="margin-top:12px">
+          <p class="muted" style="font-size:12.5px;margin-bottom:12px;line-height:1.7">
+            เปิดเบราว์เซอร์ไปเว็บ CRIMES แล้ว<b>เปิดหน้าที่ต้องการเก็บ</b> (ฟอร์มสืบค้นบุคคล / ตารางผลคดี / หน้ารายละเอียดคดี)
+            กด <b>“📸 บันทึกหน้านี้”</b> ที่แต่ละหน้า (ระบบจับให้อัตโนมัติเมื่อเปลี่ยนหน้าด้วย) →
+            กด <b>“หยุด”</b> แล้ว <b>ดาวน์โหลด .zip</b> ส่งให้ผู้พัฒนา · เก็บเฉพาะหน้าเว็บ ไม่กระทบข้อมูลในไฟล์
+          </p>
+          <div class="row-actions" id="recStartRow">
+            <select id="recSite" class="field-sm">
+              <option value="ssl">ssl.crimespolice.com (เว็บสำรอง)</option>
+              <option value="bdasearch">bdasearch (เว็บหลัก)</option>
+            </select>
+            <button class="btn-primary" id="recStart" style="width:auto;margin:0;padding:9px 16px">🎬 เริ่มบันทึก</button>
+          </div>
+          <div class="row-actions hidden" id="recActiveRow">
+            <button class="btn-primary" id="recCapture" style="width:auto;margin:0;padding:9px 18px">📸 บันทึกหน้านี้ (<span id="recCount">0</span>)</button>
+            <button class="btn-danger" id="recStop">หยุด</button>
+          </div>
+          <div class="hint hidden" id="recDoneRow" style="margin-top:10px">
+            <a class="link" id="recDownload" href="/api/record/download-last">⤓ ดาวน์โหลดชุดบันทึกล่าสุด (.zip)</a>
+          </div>
+        </div>
+      </details>
       <div class="card">
         <div class="card-h">บันทึกการทำงาน (สด)</div>
         <pre id="liveLog" class="log"></pre>

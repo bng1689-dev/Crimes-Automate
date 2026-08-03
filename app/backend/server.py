@@ -513,6 +513,60 @@ def api_run_manual_skip():
     return jsonify({"ok": True})
 
 
+# ---------------- API: บันทึกขั้นตอนที่ผู้ใช้ทำเอง (session recorder) ----------------
+@app.route("/api/record/start", methods=["POST"])
+@login_required
+def api_record_start():
+    """เปิดเบราว์เซอร์ไปยังเว็บ CRIMES แล้วบันทึกแต่ละหน้าที่ผู้ใช้เปิด (ไว้ให้ผู้พัฒนาปรับ selector)"""
+    data = request.json or {}
+    site = (data.get("site") or "ssl").strip().lower()
+    url = (data.get("url") or "").strip()
+    if not url:
+        url = engine.SSL_SEARCH_URL if site == "ssl" else engine.SEARCH_URL
+    # ความปลอดภัย: อนุญาตเฉพาะเว็บ crimespolice.com
+    if "crimespolice.com" not in url:
+        return jsonify({"error": "อนุญาตเฉพาะเว็บ crimespolice.com"}), 400
+    account = (data.get("account") or auth.load_config().get("account") or "").strip()
+    ok, msg = manager.start_recording(url, account=account)
+    return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+
+
+@app.route("/api/record/capture", methods=["POST"])
+@login_required
+def api_record_capture():
+    """บันทึกหน้าปัจจุบัน (ปุ่ม '📸 บันทึกหน้านี้')"""
+    desc = ((request.json or {}).get("desc") or "").strip()
+    manager.capture_now(desc)
+    return jsonify({"ok": True})
+
+
+@app.route("/api/record/stop", methods=["POST"])
+@login_required
+def api_record_stop():
+    """หยุด+ปิดเซสชันบันทึกขั้นตอน"""
+    manager.stop_recording()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/record/download-last")
+@login_required
+def api_record_download_last():
+    """ดาวน์โหลดชุดบันทึกล่าสุดเป็น .zip (ผู้ที่บันทึกเองดาวน์โหลดได้ ไม่ต้องเป็นแอดมิน)"""
+    name = manager.last_recording
+    d = engine.recording_path(name) if name else None
+    if not d:
+        return jsonify({"error": "ยังไม่มีชุดบันทึกล่าสุด"}), 404
+    tmp = Path(tempfile.mkdtemp(prefix="crimes_rec_")) / (name + ".zip")
+    try:
+        with zipfile.ZipFile(tmp, "w", zipfile.ZIP_DEFLATED) as zf:
+            for f in sorted(d.glob("*")):
+                if f.is_file():
+                    zf.write(f, arcname=f"{name}/{f.name}")
+    except Exception as e:
+        return jsonify({"error": f"สร้างไฟล์ zip ไม่สำเร็จ: {str(e)[:120]}"}), 500
+    return send_file(tmp, as_attachment=True, download_name=name + ".zip")
+
+
 @app.route("/api/run/close-browser", methods=["POST"])
 @login_required
 def api_run_close_browser():
