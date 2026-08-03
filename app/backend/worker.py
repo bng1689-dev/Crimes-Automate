@@ -107,10 +107,6 @@ class RunManager:
         self.manual_suggestion = ""  # ผลเดิมที่เคยค้นพบ (จากประวัติ) ช่วยกรอก
         self._manual_event = threading.Event()
         self._manual_result = None
-        # ── บันทึกขั้นตอนที่ผู้ใช้ทำเอง (session recorder — เก็บ HTML/ภาพแต่ละหน้าไว้ปรับปรุงระบบ) ──
-        self.recording_captures = 0
-        self._capture_event = threading.Event()
-        self._capture_desc = ""
         self._login_event = threading.Event()
         self._step_event = threading.Event()
         self._close_event = threading.Event()
@@ -150,13 +146,12 @@ class RunManager:
                 "browser_open": self.browser_open,
                 "recording": bool(self._recorder),
                 "recording_steps": (self._recorder.n if self._recorder else 0),
-                "recording_captures": self.recording_captures,
                 "last_recording": self.last_recording,
                 "log": self.log_lines[-200:],
             }
 
     def is_busy(self):
-        return self.state in ("launching", "awaiting_login", "running", "recording")
+        return self.state in ("launching", "awaiting_login", "running")
 
     def start(self, jobs, account="", speed=None, step_mode=False, record=None,
               channel="auto", ssl_use_name=False):
@@ -237,35 +232,6 @@ class RunManager:
         """ข้ามแถวปัจจุบัน (ไม่เขียนผล)"""
         self._manual_result = {"kind": "skip"}
         self._manual_event.set()
-
-    # ---------- บันทึกขั้นตอนที่ผู้ใช้ทำเอง (session recorder) ----------
-    def start_recording(self, url, account=""):
-        """เปิดเบราว์เซอร์ไปที่ url แล้วบันทึกแต่ละหน้าที่ผู้ใช้เปิด (HTML+ภาพ)
-        ไว้เป็นข้อมูลให้ผู้พัฒนาปรับ selector/ขั้นตอน. คืน (ok, message)"""
-        if self.is_busy():
-            return False, "มีงานกำลังทำงานอยู่"
-        self._close_event.set()
-        old = self.thread
-        if old and old.is_alive():
-            old.join(timeout=12)
-        self.reset()
-        self.account = account
-        self.state = "launching"
-        self.message = "กำลังเปิดเบราว์เซอร์เพื่อบันทึกขั้นตอน..."
-        self.thread = threading.Thread(target=self._run_recording, args=(url,), daemon=True)
-        self.thread.start()
-        return True, "เริ่มบันทึกแล้ว"
-
-    def capture_now(self, desc=""):
-        """สั่งบันทึกหน้าปัจจุบัน (กดปุ่ม '📸 บันทึกหน้านี้')"""
-        self._capture_desc = desc or "บันทึกด้วยมือ"
-        self._capture_event.set()
-
-    def stop_recording(self):
-        """หยุด+ปิดเซสชันบันทึก (เขียน summary + ปิดเบราว์เซอร์)"""
-        self._stop = True
-        self._capture_event.set()
-        self._close_event.set()
 
     # ---------- internal ----------
     def _log(self, line):
@@ -535,102 +501,6 @@ class RunManager:
             self.state = "error"
             self.message = f"ผิดพลาด: {e}"
             self.browser_open = False
-            self._log(self.message)
-
-    def _run_recording(self, url):
-        """เปิดเบราว์เซอร์ + บันทึกแต่ละหน้าที่ผู้ใช้เปิด (อัตโนมัติเมื่อ URL เปลี่ยน + ปุ่มบันทึกมือ)
-        เก็บ HTML/ภาพต่อหน้า ผ่าน engine.ManualRecorder → ดาวน์โหลดเป็น .zip ส่งให้ผู้พัฒนา"""
-        close_event = self._close_event
-        close_event.clear()
-        MAX_CAP = 60
-        try:
-            with sync_playwright() as p:
-                try:
-                    ctx = self._launch_with_retry(p)
-                except Exception as e:
-                    self.state = "error"
-                    self.browser_open = False
-                    self.message = f"เปิดเบราว์เซอร์ไม่ได้: {str(e)[:200]}"
-                    self._log(self.message)
-                    return
-                page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                try:
-                    page.goto(url)
-                except Exception:
-                    pass
-                try:
-                    self._recorder = engine.ManualRecorder(account=self.account)
-                except Exception:
-                    self._recorder = None
-                self.recording_captures = 0
-                self.state = "recording"
-                self.browser_open = True
-                self.message = ("กำลังบันทึกขั้นตอน — เปิด/ค้นหน้าที่ต้องการบนเว็บ แล้วกด "
-                                "'📸 บันทึกหน้านี้' (ระบบจับอัตโนมัติเมื่อเปลี่ยนหน้าด้วย)")
-                self._log("🔴 เริ่มบันทึกขั้นตอน — ทำงานบนเว็บได้ตามปกติ · เปิดหน้าที่ต้องการเก็บ "
-                          "(ฟอร์มค้น / ตารางผล / รายละเอียดคดี) แล้วกด '📸 บันทึกหน้านี้'")
-                last_url = None
-                capped = False
-                while not close_event.is_set() and not self._stop:
-                    desc = ""
-                    do_capture = False
-                    if self._capture_event.is_set():
-                        self._capture_event.clear()
-                        desc = self._capture_desc or "บันทึกด้วยมือ"
-                        do_capture = True
-                    else:
-                        try:
-                            cur = page.url
-                        except Exception:
-                            cur = last_url
-                        if cur and cur != last_url:
-                            last_url = cur
-                            time.sleep(0.9)   # รอหน้าเรนเดอร์เสร็จก่อนเก็บ
-                            desc = "เปลี่ยนหน้า (อัตโนมัติ)"
-                            do_capture = True
-                    if do_capture and self._recorder is not None:
-                        if self.recording_captures >= MAX_CAP:
-                            if not capped:
-                                capped = True
-                                self._log(f"[!] ถึงขีดจำกัด {MAX_CAP} หน้าแล้ว — กด 'หยุด' เพื่อจบและดาวน์โหลด")
-                        else:
-                            try:
-                                u = page.url
-                            except Exception:
-                                u = ""
-                            self._recorder.set_context(desc)
-                            try:
-                                self._recorder.step(page, desc)
-                                self._recorder.note(u)
-                                self.recording_captures += 1
-                                if last_url is None:
-                                    last_url = u
-                                self._log(f"📸 บันทึกหน้า #{self.recording_captures}: {u[:90]}")
-                            except Exception as ex:
-                                self._log(f"[!] บันทึกหน้าไม่สำเร็จ: {str(ex)[:80]}")
-                    time.sleep(0.4)
-
-                if self._recorder is not None:
-                    try:
-                        summ = self._recorder.finish(page)
-                        self.last_recording = self._recorder.name
-                        self._log(f"📄 บันทึกขั้นตอนเสร็จ: {summ['steps']} หน้า (ชุด {self._recorder.name}) "
-                                  "— ดาวน์โหลด .zip แล้วส่งให้ผู้พัฒนา")
-                    except Exception:
-                        pass
-                    self._recorder = None
-                self.browser_open = False
-                self.state = "done"
-                self.message = f"บันทึกขั้นตอนเสร็จ — เก็บ {self.recording_captures} หน้า (ดาวน์โหลด .zip ได้)"
-                try:
-                    ctx.close()
-                except Exception:
-                    pass
-        except Exception as e:
-            self.state = "error"
-            self.message = f"ผิดพลาด: {e}"
-            self.browser_open = False
-            self._recorder = None
             self._log(self.message)
 
     def _save_checked(self, wb, xlsx, found_pending=0):

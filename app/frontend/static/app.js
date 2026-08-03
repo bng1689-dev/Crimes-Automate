@@ -407,25 +407,6 @@ $("#mpSave") && ($("#mpSave").onclick = ()=>{
 $("#mpNotfound") && ($("#mpNotfound").onclick = ()=> mpSend("/api/run/manual-notfound"));
 $("#mpSkip") && ($("#mpSkip").onclick = ()=> mpSend("/api/run/manual-skip"));
 
-/* ---------- บันทึกขั้นตอน (session recorder) ---------- */
-$("#recStart") && ($("#recStart").onclick = async()=>{
-  $("#recStart").disabled = true;
-  const r = await api("/api/record/start",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({site: ($("#recSite") && $("#recSite").value) || "ssl"})});
-  $("#recStart").disabled = false;
-  if(r && r.error) alert(r.error);
-});
-$("#recCapture") && ($("#recCapture").onclick = ()=> api("/api/record/capture",{method:"POST"}));
-$("#recStop") && ($("#recStop").onclick = ()=>{ if(confirm("หยุดบันทึกขั้นตอน?")) api("/api/record/stop",{method:"POST"}); });
-function updateRecorder(s){
-  const rec = s.state === "recording";
-  if($("#recActiveRow")) $("#recActiveRow").classList.toggle("hidden", !rec);
-  if($("#recStartRow")) $("#recStartRow").classList.toggle("hidden", rec);
-  if($("#recCount")) $("#recCount").textContent = s.recording_captures || 0;
-  // แสดงลิงก์ดาวน์โหลดเมื่อมีชุดบันทึกที่เก็บหน้าไว้แล้ว (จบการบันทึก)
-  if($("#recDoneRow")) $("#recDoneRow").classList.toggle("hidden", !((s.recording_captures||0) > 0 && !rec));
-}
-
 let lastState = "idle";
 let realtimeTick = 0;
 async function poll(){
@@ -434,7 +415,6 @@ async function poll(){
     updateBanner(s);
     updateSaveAlert(s);
     updateManualPanel(s);
-    updateRecorder(s);
     if(["done","stopped","error"].includes(s.state) && lastState==="running"){
       loadDashboard();
       refreshQueueButtons();
@@ -472,11 +452,11 @@ function updateSaveAlert(s){
 }
 function updateBanner(s){
   const banner = $("#runBanner");
-  const busy = ["launching","awaiting_login","running","recording"].includes(s.state);
+  const busy = ["launching","awaiting_login","running"].includes(s.state);
   const visible = busy || s.browser_open || ["done","stopped","error"].includes(s.state);
   banner.classList.toggle("hidden", !visible);
   if(!visible){ return; }
-  const names = {launching:"กำลังเปิดเบราว์เซอร์",awaiting_login:"รอยืนยัน login",running:"กำลังค้นหา",recording:"🔴 กำลังบันทึกขั้นตอน",done:"เสร็จสมบูรณ์",stopped:"หยุดแล้ว",error:"ผิดพลาด"};
+  const names = {launching:"กำลังเปิดเบราว์เซอร์",awaiting_login:"รอยืนยัน login",running:"กำลังค้นหา",done:"เสร็จสมบูรณ์",stopped:"หยุดแล้ว",error:"ผิดพลาด"};
   const chLabel = s.channel==="manual" ? " · ✍️ กรอกมือ (สำรอง)"
                 : s.channel==="ssl" ? " · 🔀 เว็บสำรอง (ssl)" : "";
   $("#rbState").textContent = (names[s.state]||s.state) + chLabel
