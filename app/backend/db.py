@@ -831,3 +831,22 @@ def count_searched_ids(file_pattern):
             (f"%{file_pattern}%",),
         ).fetchone()
     return r["n"] if r else 0
+
+
+def last_result_for(national_id):
+    """ดึงผลค้นล่าสุดที่ 'พบคดี' ของเลขบัตรนี้ (จับคู่ด้วย id_hash แบบ salted) —
+    ใช้เป็นตัวช่วยกรอกในช่องทางสำรอง (โหมดกรอกมือ). คืน dict {ts,outcome,case_count,detail}
+    หรือ None ถ้าไม่เคยค้นพบ. เลขบัตรเต็มไม่ถูกเก็บ แต่ hash เป็น deterministic จึงจับคู่ได้"""
+    full = re.sub(r"\D", "", str(national_id or ""))
+    if not full:
+        return None
+    h = _hash_id(full)
+    if not h:
+        return None
+    with get_conn() as c:
+        r = c.execute(
+            "SELECT ts,outcome,case_count,detail FROM searches"
+            " WHERE id_hash=? AND outcome='found' ORDER BY id DESC LIMIT 1",
+            (h,),
+        ).fetchone()
+    return dict(r) if r else None

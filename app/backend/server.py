@@ -291,6 +291,8 @@ def api_upload():
     # ลำดับความสำคัญของคอลัมน์:  ระบุเอง(manual) > รูปแบบที่จำไว้(learned) > ตรวจจับ(detected)
     manual_id = (request.form.get("id_col") or "").strip().upper()
     manual_out = (request.form.get("out_col") or "").strip().upper()
+    manual_name_col = (request.form.get("name_col") or "").strip().upper()
+    manual_surname_col = (request.form.get("surname_col") or "").strip().upper()
     sr_form = request.form.get("start_row")
     er = request.form.get("end_row")
 
@@ -361,6 +363,14 @@ def api_upload():
             job["end_row"] = int(er)
         except ValueError:
             pass
+
+    # คอลัมน์ชื่อ/นามสกุล (ไม่บังคับ) — ไว้เติมช่องค้นในโหมดกรอกมือ (ช่องทางสำรอง)
+    name_col = manual_name_col or (detected.get("name_col") if detected else "") or ""
+    surname_col = manual_surname_col or (detected.get("surname_col") if detected else "") or ""
+    if name_col:
+        job["name_col"] = name_col
+    if surname_col:
+        job["surname_col"] = surname_col
 
     # เรียนรู้/จดจำรูปแบบไฟล์นี้ไว้ (ทั้งจากการตรวจจับอัตโนมัติและการที่ผู้ใช้ระบุเอง)
     if signature:
@@ -441,10 +451,15 @@ def api_run_start():
     manager.current_user_id = session.get("user_id", 0)
     speed = auth.load_config().get("search_speed", engine.DEFAULT_SPEED)
     step_mode = bool(data.get("step_mode"))
+    # ช่องทางค้น: auto = ยิงเว็บ CRIMES อัตโนมัติ (ดีฟอลต์) · manual = กรอกมือ (ช่องทางสำรอง)
+    channel = (data.get("channel") or "auto").strip().lower()
+    if channel not in ("auto", "manual"):
+        channel = "auto"
     # บันทึกสเต็ป: ถ้าไม่ส่ง record มา ให้ตามค่า step_mode (โหมดทีละขั้น=บันทึกอัตโนมัติ)
     record = data.get("record")
     record = bool(record) if record is not None else None
-    ok, msg = manager.start(jobs, account, speed=speed, step_mode=step_mode, record=record)
+    ok, msg = manager.start(jobs, account, speed=speed, step_mode=step_mode,
+                            record=record, channel=channel)
     return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
 
 
@@ -468,6 +483,31 @@ def api_run_step():
 def api_run_auto():
     """สลับจากโหมดทีละขั้นเป็นอัตโนมัติ (เดินต่อเองจนจบ)"""
     manager.set_auto()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/run/manual", methods=["POST"])
+@login_required
+def api_run_manual():
+    """ช่องทางสำรอง (กรอกมือ): บันทึกผลของแถวปัจจุบันตามที่ผู้ใช้กรอก
+    body = {"cases": [{"charge": str, "year": str?, "case_no": str?}, ...]}"""
+    manager.submit_manual(request.json or {})
+    return jsonify({"ok": True})
+
+
+@app.route("/api/run/manual-notfound", methods=["POST"])
+@login_required
+def api_run_manual_notfound():
+    """ช่องทางสำรอง: ทำเครื่องหมาย 'ไม่พบคดี' ให้แถวปัจจุบัน"""
+    manager.manual_notfound()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/run/manual-skip", methods=["POST"])
+@login_required
+def api_run_manual_skip():
+    """ช่องทางสำรอง: ข้ามแถวปัจจุบัน (ไม่เขียนผล)"""
+    manager.manual_skip()
     return jsonify({"ok": True})
 
 

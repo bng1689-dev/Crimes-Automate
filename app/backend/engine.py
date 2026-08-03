@@ -433,6 +433,47 @@ def extract_year(case_no):
     return m.group(1) if m else ""
 
 
+# ---- ช่องทางสำรอง (โหมดกรอกมือ): แปลงผลที่ผู้ใช้กรอกเป็น case-dict แบบเดียวกับ search_one_id ----
+_CHARGE_PREFIX_RE = re.compile(r"^\s*\d+\s*[).]\s*")   # ตัดเลขนำหน้าแบบ "1) " / "2. " จากกล่องข้อหา
+
+
+def _clean_charge(text):
+    """ล้างข้อความข้อหาที่คัดลอกมาจากกล่อง 'ข้อหา' — ตัดเลขลำดับนำหน้า (เช่น '1) ') + ช่องว่างส่วนเกิน"""
+    s = str(text or "").strip()
+    s = _CHARGE_PREFIX_RE.sub("", s)
+    return re.sub(r"\s+", " ", s).strip()
+
+
+def manual_cases_from_entry(entry, national_id):
+    """แปลงข้อมูลที่ผู้ใช้กรอกมือ (โหมดสำรอง) เป็น list ของ case dict รูปแบบเดียวกับ search_one_id
+    เพื่อให้ pipeline หลัง call site (จัดรูปแบบ/ไฮไลต์/ลงประวัติ/เขียน Excel) ทำงานต่อได้เหมือนช่องทางอัตโนมัติ
+
+    entry = {"cases": [{"charge": str, "year": str?, "case_no": str?}, ...]}
+    - เก็บเฉพาะคดีที่มีข้อหา (ถือเป็น 'ผู้ต้องหา', skip=False)
+    - year: ใช้ค่าที่กรอก; ถ้าเว้นว่างแต่มีเลขคดี (เช่น 1646/2562) จะดึงปีจากเลขคดีให้
+    - table_id = national_id (กันติดไฮไลต์แดง 'เลขไม่ตรง' ใน worker)
+    """
+    out = []
+    for c in (entry or {}).get("cases", []) or []:
+        charge = _clean_charge(c.get("charge", ""))
+        if not charge:
+            continue
+        case_no = str(c.get("case_no", "") or "").strip()
+        year = str(c.get("year", "") or "").strip()
+        if not year and case_no:
+            year = extract_year(case_no)
+        out.append({
+            "returned_id": national_id,
+            "table_id": national_id,
+            "status": "ผู้ต้องหา",
+            "skip": False,
+            "charge": charge,
+            "year": year,
+            "case_no": case_no,
+        })
+    return out
+
+
 def get_result_count(page):
     """อ่านจำนวนคดีอาญาจากหัวผลการค้น
     คืนจำนวน (>=0) ถ้าอ่านได้, หรือ -1 ถ้ายังอ่านไม่ได้ (หน้าอาจยังโหลดผลไม่เสร็จ)"""
@@ -979,6 +1020,37 @@ def _digits_only(v):
     return re.sub(r"\D", "", str(v)) if v is not None else ""
 
 
+# คำใบ้หัวคอลัมน์ 'ชื่อ' / 'นามสกุล' — ใช้เติมช่องค้นในโหมดกรอกมือ (ช่องทางสำรอง)
+NAME_HEADER_HINTS = ("ชื่อ", "name", "firstname", "first name", "fname", "fullname", "full name")
+SURNAME_HEADER_HINTS = ("นามสกุล", "สกุล", "surname", "lastname", "last name", "lname")
+
+
+def _pick_name_cols(header_vals):
+    """หาคอลัมน์ชื่อ/นามสกุลจากหัวตาราง (header_vals: {col_index: text})
+    คืน (name_letter|None, surname_letter|None). หัวแบบรวม 'ชื่อ-สกุล' → คืนเป็น name ช่องเดียว"""
+    from openpyxl.utils import get_column_letter
+    name_col = surname_col = None
+    for col in sorted(header_vals):
+        h = (header_vals.get(col, "") or "").strip().lower()
+        if not h:
+            continue
+        is_sur = any(k in h for k in SURNAME_HEADER_HINTS)
+        is_name = ("ชื่อ" in h) or (h in ("name", "firstname", "first name",
+                                          "fname", "fullname", "full name"))
+        combined = ("ชื่อ" in h) and any(k in h for k in ("นามสกุล", "สกุล"))
+        if combined:
+            if name_col is None:
+                name_col, surname_col = col, None
+            continue
+        if is_sur and not is_name:
+            if surname_col is None:
+                surname_col = col
+        elif is_name and name_col is None:
+            name_col = col
+    return (get_column_letter(name_col) if name_col else None,
+            get_column_letter(surname_col) if surname_col else None)
+
+
 def _mask_id(nid):
     """ปิดเลขบัตรสำหรับแสดงในบันทึก/สเต็ป (แสดง ~30% ปิด ~70%) — กันข้อมูลหลุดทางหน้าจอ"""
     d = _digits_only(nid)
@@ -1124,11 +1196,16 @@ def detect_columns(path, sheet=None, sample_rows=400):
     # คอลัมน์เขียนผล
     out_col = _pick_out_col(best_col, max_col, header_vals, filled)
 
+    # คอลัมน์ชื่อ/นามสกุล (ถ้ามี) — ไว้เติมช่องค้นในโหมดกรอกมือ
+    name_col, surname_col = _pick_name_cols(header_vals)
+
     signature, headers = _make_signature(header_vals)
 
     return {
         "id_col": get_column_letter(best_col),
         "out_col": get_column_letter(out_col),
+        "name_col": name_col,
+        "surname_col": surname_col,
         "start_row": start_row,
         "id_count": exact13.get(best_col, 0),
         "rows": filled.get(best_col, 0),

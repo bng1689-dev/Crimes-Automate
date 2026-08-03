@@ -216,6 +216,10 @@ function uploadFile(file){
   const outOverride = ($("#cfgOut").value||"").trim();
   if(idOverride) fd.append("id_col", idOverride);      // เว้นว่าง = ตรวจอัตโนมัติที่ฝั่งเซิร์ฟเวอร์
   if(outOverride) fd.append("out_col", outOverride);
+  const nameOverride = ($("#cfgName") && $("#cfgName").value || "").trim();
+  const surnameOverride = ($("#cfgSurname") && $("#cfgSurname").value || "").trim();
+  if(nameOverride) fd.append("name_col", nameOverride);       // ไว้เติมช่องค้นในโหมดกรอกมือ
+  if(surnameOverride) fd.append("surname_col", surnameOverride);
   fd.append("no_year", $("#cfgNoYear").checked?"true":"false");
   if($("#cfgStart").value) fd.append("start_row",$("#cfgStart").value);
   if($("#cfgEnd").value) fd.append("end_row",$("#cfgEnd").value);
@@ -266,8 +270,11 @@ let runStarted = false;   // กดเริ่มค้นหาไปแล้
 $("#btnStart").onclick = async()=>{
   if($("#btnStart").disabled) return;
   $("#btnStart").disabled = true;   // ปิดปุ่มทันทีที่กด (กันกดซ้ำ + ขึ้นสีเทา)
+  const manual = !!($("#cfgManualMode") && $("#cfgManualMode").checked);
   const r = await api("/api/run/start",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({account:$("#acctInput").value, step_mode:$("#cfgStepMode").checked})});
+    body:JSON.stringify({account:$("#acctInput").value,
+                         step_mode:$("#cfgStepMode").checked && !manual,
+                         channel: manual ? "manual" : "auto"})});
   if(r && r.error){
     alert(r.error);
     $("#btnStart").disabled = false;   // เริ่มไม่สำเร็จ → เปิดปุ่มคืน
@@ -276,12 +283,122 @@ $("#btnStart").onclick = async()=>{
   runStarted = true;   // เริ่มงานแล้ว — ค้างสีเทาจนกว่าจะเพิ่มไฟล์ใหม่/เริ่มรอบใหม่
 };
 
+// โหมดกรอกมือ (สำรอง) กับโหมดทีละขั้น ใช้ร่วมกันไม่ได้ — ติ๊กอันหนึ่งปิดอีกอัน
+$("#cfgManualMode") && ($("#cfgManualMode").onchange = ()=>{
+  const on = $("#cfgManualMode").checked;
+  if(on && $("#cfgStepMode")) $("#cfgStepMode").checked = false;
+  if($("#cfgStepMode")) $("#cfgStepMode").disabled = on;
+});
+
 /* ---------- run control ---------- */
 $("#btnConfirmLogin").onclick = ()=>api("/api/run/confirm-login",{method:"POST"});
 $("#btnStop").onclick = ()=>{ if(confirm("หยุดการทำงาน?")) api("/api/run/stop",{method:"POST"}); };
 $("#btnNextStep").onclick = ()=>api("/api/run/step",{method:"POST"});
 $("#btnAutoMode").onclick = ()=>api("/api/run/auto",{method:"POST"});
 $("#btnCloseBrowser").onclick = ()=>api("/api/run/close-browser",{method:"POST"});
+
+/* ---------- โหมดกรอกมือ (ช่องทางสำรอง) ---------- */
+function mpCaseRow(c){
+  c = c || {};
+  const d = document.createElement("div");
+  d.className = "mp-case";
+  d.innerHTML =
+    '<textarea class="mpCharge" placeholder="ข้อหา (คัดลอกจากกล่อง ข้อหา)"></textarea>'
+    + '<input class="mpYear" inputmode="numeric" placeholder="ปี พ.ศ.">'
+    + '<input class="mpCaseNo" placeholder="เลขคดี (ไม่บังคับ)">'
+    + '<button class="mp-delcase" type="button" title="ลบคดีนี้">✕</button>';
+  d.querySelector(".mpCharge").value = c.charge || "";
+  d.querySelector(".mpYear").value = c.year || "";
+  d.querySelector(".mpCaseNo").value = c.case_no || "";
+  d.querySelector(".mp-delcase").onclick = ()=>{
+    d.remove();
+    if(!$("#mpCases").children.length) addManualCase();
+    updateManualPreview();
+  };
+  d.querySelectorAll("textarea,input").forEach(el=> el.addEventListener("input", updateManualPreview));
+  return d;
+}
+function addManualCase(c){ $("#mpCases").appendChild(mpCaseRow(c)); }
+function setManualCases(list){
+  const box = $("#mpCases"); box.innerHTML = "";
+  (list && list.length ? list : [{}]).forEach(c=> box.appendChild(mpCaseRow(c)));
+  updateManualPreview();
+}
+function collectManualCases(){
+  const out = [];
+  $$("#mpCases .mp-case").forEach(row=>{
+    const charge = row.querySelector(".mpCharge").value.trim();
+    if(!charge) return;
+    out.push({charge, year: row.querySelector(".mpYear").value.trim(),
+              case_no: row.querySelector(".mpCaseNo").value.trim()});
+  });
+  return out;
+}
+function manualPreviewText(){
+  const cases = collectManualCases();
+  if(!cases.length) return "-";
+  return cases.map((c,i)=>{
+    const y = c.year || (c.case_no.match(/\/(\d{4})/)||[])[1] || "";
+    return "คดีที่" + (i+1) + " " + c.charge + (y ? (" ปี"+y) : "");
+  }).join("/ ");
+}
+function updateManualPreview(){ const el = $("#mpPreview"); if(el) el.textContent = manualPreviewText(); }
+function parseDetailToCases(detail){
+  const cases = [];
+  (detail || "").split("/").forEach(chunk=>{
+    const s = chunk.trim(); if(!s) return;
+    const m = s.match(/^คดีที่\s*\d+\s*(.*?)(?:\s*ปี\s*(\d{2,4}))?\s*$/);
+    if(m && (m[1] || m[2])) cases.push({charge:(m[1]||"").trim(), year:(m[2]||"").trim(), case_no:""});
+    else cases.push({charge:s, year:"", case_no:""});
+  });
+  return cases.length ? cases : [{}];
+}
+let manualKey = "";
+function initManualPanel(s){
+  $("#mpRow").textContent = s.row || "-";
+  $("#mpId").value = s.manual_national_id || "";
+  const nm = (s.manual_name || "").trim().split(/\s+/).filter(Boolean);
+  $("#mpFirst").value = nm[0] || "";
+  $("#mpLast").value = nm.slice(1).join(" ");
+  $("#mpUseName").checked = !!s.manual_name;
+  $("#mpUseId").checked = true;
+  const sg = $("#mpSuggest");
+  if(s.manual_suggestion){
+    sg.classList.remove("hidden");
+    sg.innerHTML = "💡 ผลเดิมที่เคยค้นพบ: <b>" + esc(s.manual_suggestion) + "</b> "
+      + '<button class="link" id="mpUseSuggest" type="button" style="background:none;border:none;padding:0">ใช้ผลนี้</button>';
+    $("#mpUseSuggest").onclick = ()=> setManualCases(parseDetailToCases(s.manual_suggestion));
+  } else { sg.classList.add("hidden"); sg.innerHTML = ""; }
+  setManualCases([{}]);
+}
+function updateManualPanel(s){
+  const mp = $("#manualPanel"); if(!mp) return;
+  if(s && s.awaiting_manual){
+    const key = (s.manual_national_id || "") + "|" + (s.row || 0);
+    if(key !== manualKey){ manualKey = key; initManualPanel(s); }
+    mp.classList.remove("hidden");
+  } else {
+    mp.classList.add("hidden");
+    manualKey = "";
+  }
+}
+async function mpSend(url, body){
+  manualKey = "";
+  $("#manualPanel").classList.add("hidden");   // ซ่อนทันที รอแถวถัดไปจาก poll
+  await api(url, body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)}
+                     : {method:"POST"});
+}
+$("#mpAddCase") && ($("#mpAddCase").onclick = ()=> addManualCase());
+$("#mpSave") && ($("#mpSave").onclick = ()=>{
+  const cases = collectManualCases();
+  if(!cases.length){
+    if(!confirm("ยังไม่ได้กรอกข้อหา — บันทึกแถวนี้เป็น 'ไม่พบคดี'?")) return;
+    return mpSend("/api/run/manual-notfound");
+  }
+  mpSend("/api/run/manual", {cases});
+});
+$("#mpNotfound") && ($("#mpNotfound").onclick = ()=> mpSend("/api/run/manual-notfound"));
+$("#mpSkip") && ($("#mpSkip").onclick = ()=> mpSend("/api/run/manual-skip"));
 
 let lastState = "idle";
 let realtimeTick = 0;
@@ -290,6 +407,7 @@ async function poll(){
   if(s){
     updateBanner(s);
     updateSaveAlert(s);
+    updateManualPanel(s);
     if(["done","stopped","error"].includes(s.state) && lastState==="running"){
       loadDashboard();
       refreshQueueButtons();
@@ -332,7 +450,9 @@ function updateBanner(s){
   banner.classList.toggle("hidden", !visible);
   if(!visible){ return; }
   const names = {launching:"กำลังเปิดเบราว์เซอร์",awaiting_login:"รอยืนยัน login",running:"กำลังค้นหา",done:"เสร็จสมบูรณ์",stopped:"หยุดแล้ว",error:"ผิดพลาด"};
-  $("#rbState").textContent = (names[s.state]||s.state) + (s.step_mode ? " · ทีละขั้น" : "")
+  $("#rbState").textContent = (names[s.state]||s.state)
+    + (s.channel==="manual" ? " · ✍️ กรอกมือ (สำรอง)" : "")
+    + (s.step_mode ? " · ทีละขั้น" : "")
     + (s.recording ? ` · 🔴 บันทึก ${s.recording_steps||0} สเต็ป` : "");
   // โหมดทีละขั้น: เน้นแสดงขั้นปัจจุบัน
   if(s.awaiting_step && s.current_step){

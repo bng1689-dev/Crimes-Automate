@@ -13,6 +13,9 @@ import db  # noqa: E402
 
 from playwright.sync_api import sync_playwright  # noqa: E402
 
+# sentinel: ผู้ใช้เลือก 'ข้าม' แถวปัจจุบันในโหมดกรอกมือ (ต่างจาก None=หยุด และ []=ไม่พบคดี)
+MANUAL_SKIP = object()
+
 
 def downloads_dir():
     """หาโฟลเดอร์ Downloads ของผู้ใช้ (รองรับกรณีถูก redirect เช่น OneDrive)"""
@@ -94,6 +97,14 @@ class RunManager:
         self.last_recording = ""     # ชื่อชุดบันทึกล่าสุดที่ปิดเซสชันแล้ว
         self._page = None            # หน้าเบราว์เซอร์ปัจจุบัน (ให้ตัวบันทึกเข้าถึงได้)
         self._recorder = None        # engine.ManualRecorder ของรอบนี้ (ถ้าเปิดบันทึก)
+        # ── ช่องทางค้น + โหมดกรอกมือ (ช่องทางสำรอง) ──
+        self.channel = "auto"        # auto = ยิงเว็บ CRIMES อัตโนมัติ · manual = กรอกมือ (สำรอง)
+        self.awaiting_manual = False # กำลังรอผู้ใช้กรอกผลของแถวปัจจุบันผ่านหน้าจอ
+        self.manual_national_id = "" # เลขบัตรเต็มของแถวปัจจุบัน (ข้อมูลของผู้ใช้เอง — ไว้ค้นบน CRIMES)
+        self.manual_name = ""        # ชื่อ-นามสกุลของแถว (จากไฟล์ ถ้ามีคอลัมน์) ช่วยกรอก
+        self.manual_suggestion = ""  # ผลเดิมที่เคยค้นพบ (จากประวัติ) ช่วยกรอก
+        self._manual_event = threading.Event()
+        self._manual_result = None
         self._login_event = threading.Event()
         self._step_event = threading.Event()
         self._close_event = threading.Event()
@@ -125,6 +136,11 @@ class RunManager:
                 "step_mode": self.step_mode,
                 "awaiting_step": self.awaiting_step,
                 "current_step": self.current_step,
+                "channel": self.channel,
+                "awaiting_manual": self.awaiting_manual,
+                "manual_national_id": self.manual_national_id,
+                "manual_name": self.manual_name,
+                "manual_suggestion": self.manual_suggestion,
                 "browser_open": self.browser_open,
                 "recording": bool(self._recorder),
                 "recording_steps": (self._recorder.n if self._recorder else 0),
@@ -135,7 +151,7 @@ class RunManager:
     def is_busy(self):
         return self.state in ("launching", "awaiting_login", "running")
 
-    def start(self, jobs, account="", speed=None, step_mode=False, record=None):
+    def start(self, jobs, account="", speed=None, step_mode=False, record=None, channel="auto"):
         if self.is_busy():
             return False, "มีงานกำลังทำงานอยู่"
         # ปิดเบราว์เซอร์ของรอบก่อน (ถ้าเปิดค้าง) แล้วรอให้ 'ปล่อยโปรไฟล์' ก่อนเปิดใหม่
@@ -149,9 +165,11 @@ class RunManager:
         self.account = account
         if speed is not None:
             self.speed = engine.clamp_speed(speed)
-        self.step_mode = bool(step_mode)
+        self.channel = "manual" if channel == "manual" else "auto"
+        # โหมดกรอกมือ = ช่องทางสำรอง ไม่ใช้กลไกทีละขั้น/ตัวบันทึกของช่องทางอัตโนมัติ
+        self.step_mode = bool(step_mode) and self.channel != "manual"
         # บันทึกสเต็ป: ถ้าไม่ระบุ ให้เปิดอัตโนมัติเมื่ออยู่โหมดทีละขั้น (การทำงานแบบเมนนวล)
-        self.record_steps = bool(record) if record is not None else bool(step_mode)
+        self.record_steps = bool(record) if record is not None else bool(self.step_mode)
         self.file_total = len(jobs)
         self.state = "launching"
         self.message = "กำลังเปิดเบราว์เซอร์..."
@@ -191,8 +209,25 @@ class RunManager:
 
     def stop(self):
         self._stop = True
-        self._step_event.set()   # ปลดล็อกถ้ากำลังรอขั้นต่อไปอยู่
+        self._step_event.set()     # ปลดล็อกถ้ากำลังรอขั้นต่อไปอยู่ (โหมดทีละขั้น)
+        self._manual_event.set()   # ปลดล็อกถ้ากำลังรอกรอกผลอยู่ (โหมดกรอกมือ)
         self.message = "กำลังหยุด..."
+
+    # ---------- โหมดกรอกมือ (ช่องทางสำรอง) ----------
+    def submit_manual(self, entry):
+        """บันทึกผลของแถวปัจจุบันตามที่ผู้ใช้กรอก (entry = {"cases":[{charge,year,case_no}]})"""
+        self._manual_result = {"kind": "save", "entry": entry or {}}
+        self._manual_event.set()
+
+    def manual_notfound(self):
+        """ทำเครื่องหมาย 'ไม่พบคดี' ให้แถวปัจจุบัน"""
+        self._manual_result = {"kind": "notfound"}
+        self._manual_event.set()
+
+    def manual_skip(self):
+        """ข้ามแถวปัจจุบัน (ไม่เขียนผล)"""
+        self._manual_result = {"kind": "skip"}
+        self._manual_event.set()
 
     # ---------- internal ----------
     def _log(self, line):
@@ -240,6 +275,71 @@ class RunManager:
             except Exception:
                 pass
 
+    def _row_name_hint(self, ws, row, job):
+        """อ่านชื่อ-นามสกุลของแถว (ถ้ามีคอลัมน์ที่ตรวจพบ/ระบุไว้) ไว้ช่วยกรอกในโหมดสำรอง"""
+        parts = []
+        for key in ("name_col", "surname_col"):
+            letter = job.get(key)
+            if not letter:
+                continue
+            try:
+                v = ws.cell(row=row, column=engine.col_letter_to_num(letter)).value
+            except Exception:
+                v = None
+            if v is not None and str(v).strip():
+                parts.append(str(v).strip())
+        return " ".join(parts)
+
+    def _manual_search_one(self, row, national_id, name_hint=""):
+        """ช่องทางสำรอง (กรอกมือ): หยุดรอให้ผู้ใช้กรอกผลของแถวนี้ผ่านหน้าจอ แล้วคืนผลรูปแบบเดียว
+        กับ engine.search_one_id เพื่อให้ pipeline ทำงานต่อได้เหมือนช่องทางอัตโนมัติ
+
+        คืน: list[case dict] (บันทึกผล) · [] (ไม่พบคดี) · MANUAL_SKIP (ข้าม) · None (ถูกสั่งหยุด)
+        """
+        # ตัวช่วย: ผลเดิมที่เคยค้นพบของเลขนี้ (ถ้ามี) — ให้ผู้ใช้กด 'ใช้ผลนี้' ได้
+        suggestion = ""
+        try:
+            prev = db.last_result_for(national_id)
+            if prev and prev.get("detail"):
+                suggestion = prev["detail"]
+        except Exception:
+            suggestion = ""
+        # เคลียร์ event 'ก่อน' ประกาศ awaiting_manual เพื่อกัน race:
+        # เมื่อ UI เห็น awaiting_manual แล้วส่งผลกลับมา ต้องมั่นใจว่า event ถูกเคลียร์ไปก่อนแล้ว
+        self._manual_result = None
+        self._manual_event.clear()
+        with self.lock:
+            self.awaiting_manual = True
+            self.manual_national_id = national_id
+            self.manual_name = name_hint or ""
+            self.manual_suggestion = suggestion
+            self.current_step = f"กรอกผลด้วยมือ: {db.mask_id(national_id)}"
+        self._log(f"⏸ [{row}] รอกรอกผลด้วยมือ: {db.mask_id(national_id)}"
+                  + (f" · {name_hint}" if name_hint else "")
+                  + "  — กรอกในหน้าจอแล้วกด 'บันทึกผล ▶'")
+        while not self._manual_event.is_set():
+            if self._stop:
+                with self.lock:
+                    self.awaiting_manual = False
+                    self.manual_national_id = ""
+                return None
+            time.sleep(0.2)
+        with self.lock:
+            self.awaiting_manual = False
+            self.manual_national_id = ""
+            self.manual_name = ""
+            self.manual_suggestion = ""
+            self.current_step = ""
+        res = self._manual_result or {}
+        kind = res.get("kind")
+        if kind == "notfound":
+            return []
+        if kind == "skip":
+            return MANUAL_SKIP
+        if kind == "save":
+            return engine.manual_cases_from_entry(res.get("entry") or {}, national_id)
+        return []   # เผื่อกรณีไม่คาดคิด → ถือว่าไม่พบคดี
+
     def _launch_with_retry(self, p, attempts=3):
         """เปิดเบราว์เซอร์ พร้อมลองใหม่ถ้าโปรไฟล์ยังถูกจับอยู่ (Chrome เก่าเพิ่งปิด)"""
         last = None
@@ -262,42 +362,62 @@ class RunManager:
         close_event.clear()
         try:
             with sync_playwright() as p:
+                ctx = None
                 try:
                     ctx = self._launch_with_retry(p)
                 except Exception as e:
-                    self.state = "error"
-                    self.browser_open = False
-                    if _is_profile_locked(e):
-                        self.message = ("เปิดเบราว์เซอร์ไม่ได้ — มีหน้าต่าง Chrome ของระบบเปิดค้างอยู่ "
-                                        "(โปรไฟล์กำลังถูกใช้งาน) โปรดปิดหน้าต่าง Chrome เดิมของระบบให้หมด "
-                                        "แล้วกด 'เริ่มค้นหา' ใหม่")
-                    else:
-                        self.message = f"เปิดเบราว์เซอร์ไม่ได้: {str(e)[:200]}"
-                    self._log(self.message)
-                    return
+                    # ช่องทางสำรอง (กรอกมือ) ต้องใช้ได้แม้เปิดเบราว์เซอร์ไม่ได้ / เว็บ CRIMES ล่ม
+                    if self.channel != "manual":
+                        self.state = "error"
+                        self.browser_open = False
+                        if _is_profile_locked(e):
+                            self.message = ("เปิดเบราว์เซอร์ไม่ได้ — มีหน้าต่าง Chrome ของระบบเปิดค้างอยู่ "
+                                            "(โปรไฟล์กำลังถูกใช้งาน) โปรดปิดหน้าต่าง Chrome เดิมของระบบให้หมด "
+                                            "แล้วกด 'เริ่มค้นหา' ใหม่")
+                        else:
+                            self.message = f"เปิดเบราว์เซอร์ไม่ได้: {str(e)[:200]}"
+                        self._log(self.message)
+                        return
+                    self._log("⚠ เปิดเบราว์เซอร์ไม่ได้ — โหมดกรอกมือทำงานต่อได้โดยไม่ต้องมีเบราว์เซอร์ "
+                              f"({str(e)[:120]})")
                 # เตือนผู้ใช้ให้เห็นชัดถ้าตกไปใช้ Chromium สำรอง (เนียนน้อยกว่า Chrome จริง)
-                if getattr(engine, "LAST_LAUNCH_USED_FALLBACK", False):
+                if ctx is not None and getattr(engine, "LAST_LAUNCH_USED_FALLBACK", False):
                     self._log("⚠ ใช้ Chromium สำรอง (ไม่พบ/เปิด Chrome ของเครื่องไม่ได้) — "
                               "โหมดนี้ถูกตรวจจับว่าเป็นบอทง่ายกว่า Chrome จริง · "
                               "แนะนำติดตั้ง/เปิด Google Chrome เพื่อความปลอดภัยสูงสุด")
 
-                page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                page.goto(engine.SEARCH_URL)
+                page = None
+                if ctx is not None:
+                    page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                    try:
+                        page.goto(engine.SEARCH_URL)
+                    except Exception:
+                        pass   # โหมดกรอกมือไม่บังคับเปิดหน้าค้นได้สำเร็จ
 
-                self.state = "awaiting_login"
-                self.message = "ตรวจสอบ login ในหน้าต่าง Chrome แล้วกด 'เริ่มค้นหา'"
-                self._log("เปิดเบราว์เซอร์แล้ว — รอยืนยัน login")
-                # รอผู้ใช้กดยืนยัน (หรือสั่งหยุด)
-                while not self._login_event.is_set():
-                    if self._stop:
-                        self.state = "stopped"
-                        self.message = "ยกเลิกก่อนเริ่ม"
-                        ctx.close()
-                        return
-                    time.sleep(0.3)
+                if self.channel == "manual":
+                    # โหมดสำรอง: ไม่บังคับ login — จังหวะงานกำหนดโดยการกรอกผลแต่ละแถว
+                    if page is not None:
+                        self._log("✍️ โหมดกรอกมือ (ช่องทางสำรอง) — เปิดเบราว์เซอร์ให้ค้น CRIMES เองได้ "
+                                  "(ไม่บังคับ) แล้วกรอกผลทีละแถว")
+                    else:
+                        self._log("✍️ โหมดกรอกมือ (ช่องทางสำรอง) — ไม่มีเบราว์เซอร์ "
+                                  "(ทำงานได้แม้เว็บ CRIMES ล่ม) กรอกผลทีละแถว")
+                else:
+                    self.state = "awaiting_login"
+                    self.message = "ตรวจสอบ login ในหน้าต่าง Chrome แล้วกด 'เริ่มค้นหา'"
+                    self._log("เปิดเบราว์เซอร์แล้ว — รอยืนยัน login")
+                    # รอผู้ใช้กดยืนยัน (หรือสั่งหยุด)
+                    while not self._login_event.is_set():
+                        if self._stop:
+                            self.state = "stopped"
+                            self.message = "ยกเลิกก่อนเริ่ม"
+                            if ctx is not None:
+                                ctx.close()
+                            return
+                        time.sleep(0.3)
 
-                # auto-detect account ถ้าไม่ได้ระบุ
-                detected = detect_account(page)
+                # auto-detect account ถ้าไม่ได้ระบุ (เฉพาะเมื่อมีหน้าเบราว์เซอร์)
+                detected = detect_account(page) if page is not None else ""
                 if detected and not self.account:
                     self.account = detected
                 self._log(f"บัญชีผู้ค้น: {self.account or '(ไม่ทราบ)'}")
@@ -344,20 +464,24 @@ class RunManager:
                     self.message += " · ⚠ บันทึกไว้ที่ไฟล์สำรอง (ดูคำเตือนด้านบน)"
                 self._log(self.message)
 
-                # ไม่ปิดเบราว์เซอร์ทันที — เปิดค้างไว้ให้ผู้ใช้ตรวจสอบ
-                # จนกว่าจะกด 'ปิดเบราว์เซอร์' หรือเริ่มงานใหม่
-                self.browser_open = True
                 self.current_step = ""
                 self.awaiting_step = False
-                self._log("เบราว์เซอร์ยังเปิดค้างไว้ — กด 'ปิดเบราว์เซอร์' เมื่อต้องการปิด")
-                while not close_event.is_set():
-                    time.sleep(0.3)
-                self.browser_open = False
-                self._log("ปิดเบราว์เซอร์แล้ว")
-                try:
-                    ctx.close()
-                except Exception:
-                    pass
+                if ctx is not None:
+                    # ไม่ปิดเบราว์เซอร์ทันที — เปิดค้างไว้ให้ผู้ใช้ตรวจสอบ
+                    # จนกว่าจะกด 'ปิดเบราว์เซอร์' หรือเริ่มงานใหม่
+                    self.browser_open = True
+                    self._log("เบราว์เซอร์ยังเปิดค้างไว้ — กด 'ปิดเบราว์เซอร์' เมื่อต้องการปิด")
+                    while not close_event.is_set():
+                        time.sleep(0.3)
+                    self.browser_open = False
+                    self._log("ปิดเบราว์เซอร์แล้ว")
+                    try:
+                        ctx.close()
+                    except Exception:
+                        pass
+                else:
+                    # โหมดกรอกมือแบบไม่มีเบราว์เซอร์ — จบรอบได้เลย
+                    self.browser_open = False
         except Exception as e:
             self.state = "error"
             self.message = f"ผิดพลาด: {e}"
@@ -492,10 +616,20 @@ class RunManager:
                 self._recorder.set_context(f"แถว {row} · เลขบัตร {db.mask_id(normalized)}")
 
             try:
-                cases = engine.search_one_id(page, normalized,
-                                             pause=self._pause_step, note=self._step_note)
+                if self.channel == "manual":
+                    # ช่องทางสำรอง: รอผู้ใช้กรอกผลของแถวนี้เอง
+                    cases = self._manual_search_one(
+                        row, normalized, self._row_name_hint(ws, row, job))
+                else:
+                    cases = engine.search_one_id(page, normalized,
+                                                 pause=self._pause_step, note=self._step_note)
+                if cases is MANUAL_SKIP:
+                    # ผู้ใช้เลือก 'ข้าม' แถวนี้ — ไม่เขียนอะไร ไปแถวถัดไป
+                    self._log(f"[{row}] {db.mask_id(normalized)} → ข้าม")
+                    row += 1
+                    continue
                 if cases is None:
-                    # ถูกสั่งหยุดกลางขั้น (โหมดทีละขั้น)
+                    # ถูกสั่งหยุดกลางคัน (โหมดทีละขั้น / กรอกมือ)
                     break
                 kept = [c for c in cases if not c.get("skip")]
                 any_diff = any(
@@ -541,7 +675,8 @@ class RunManager:
                 if self._save_checked(wb, xlsx, found_since_save):
                     found_since_save = 0
                 since_save = 0
-            engine.sleep_range(1.0, 2.5)
+            if self.channel != "manual":
+                engine.sleep_range(1.0, 2.5)   # หน่วงเลียนมนุษย์ (เฉพาะช่องทางอัตโนมัติ)
             row += 1
 
         if self._save_checked(wb, xlsx, found_since_save):
