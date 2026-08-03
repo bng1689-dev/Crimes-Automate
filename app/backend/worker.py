@@ -415,7 +415,11 @@ class RunManager:
                                   "(ทำงานได้แม้เว็บ CRIMES ล่ม) กรอกผลทีละแถว")
                 else:
                     self.state = "awaiting_login"
-                    self.message = "ตรวจสอบ login ในหน้าต่าง Chrome แล้วกด 'เริ่มค้นหา'"
+                    if self.channel == "ssl":
+                        self.message = ("ล็อกอิน ssl.crimespolice.com แล้วเปิดหน้า "
+                                        "'สืบค้นข้อมูลบุคคล' (แท็บบุคคล) ให้พร้อม จากนั้นกด 'เริ่มค้นหา'")
+                    else:
+                        self.message = "ตรวจสอบ login ในหน้าต่าง Chrome แล้วกด 'เริ่มค้นหา'"
                     self._log("เปิดเบราว์เซอร์แล้ว — รอยืนยัน login")
                     # รอผู้ใช้กดยืนยัน (หรือสั่งหยุด)
                     while not self._login_event.is_set():

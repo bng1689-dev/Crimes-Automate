@@ -963,13 +963,18 @@ def search_one_id(page, national_id, pause=None, note=None):
 
 # ===================================================================
 # ช่องทางสำรอง (อัตโนมัติ): ssl.crimespolice.com
-# UI คนละหน้ากับ bdasearch — หน้า "สืบค้นข้อมูลบุคคล" มีช่อง เลขบัตร/ชื่อ/นามสกุล
-# ค้นได้ด้วยเลขบัตร และ/หรือ ชื่อ-นามสกุล อ่านข้อหา(เต็ม)+ปีจากหมายเลขคดี
+# เว็บนี้เป็น Mendix app (Dojo/dijit widgets, mxui.js) — หน้า "สืบค้นข้อมูลบุคคล"
+# render อยู่ใน content pane เข้าถึงด้วย URL ตรงไม่ได้ (ไม่มี route)
+# ⇒ ผู้ใช้ต้องล็อกอิน + เปิดหน้าสืบค้นบุคคลเอง แล้ว automation ทำงานบน 'หน้าปัจจุบัน'
+#    (ไม่ goto ใหม่ทุกครั้ง) + ล้างฟอร์มก่อนค้นรายถัดไป
+# ค้นด้วยเลขบัตร และ/หรือ ชื่อ-นามสกุล · อ่านข้อหา(เต็ม)+ปีจากหมายเลขคดี
 # คืนผลรูปแบบเดียวกับ search_one_id เป๊ะ → ใช้ pipeline downstream เดิมได้ทั้งหมด
 #
-# ⚠ selector ด้านล่างอิงจากหน้าจอจริง (label/placeholder ภาษาไทย) — ยังไม่ได้ยืนยัน
-#    กับ DOM จริง ควรตรวจ/ปรับกับหน้าเว็บจริงอีกครั้ง (มี self-check + เก็บ diagnostics ให้)
+# ⚠ selector อิงจากหน้าจอ/HTML จริง (placeholder ภาษาไทย + โครง Mendix grid) — อินพุต
+#    (placeholder) ค่อนข้างชัวร์ แต่ grid ผล/หน้ารายละเอียดยังควรตรวจกับ DOM จริงอีกครั้ง
+#    (มี self-check + เก็บ diagnostics ให้)
 # ===================================================================
+# หน้าเริ่มต้น (พอร์ทัล Mendix) — ใช้ตอนล็อกอินเท่านั้น ไม่ใช่ route ของฟอร์มค้น
 SSL_SEARCH_URL = "https://ssl.crimespolice.com/index.html"
 
 SSL_ID_SELECTORS = (
@@ -1061,24 +1066,27 @@ def _ssl_click_search(page):
 
 
 def _ssl_read_rows(page):
-    """อ่านแถวผลค้นคดีอาญาของ ssl
+    """อ่านแถวผลค้นคดีอาญาของ ssl (Mendix data grid — หัว/ตัวข้อมูลอาจอยู่คนละ <table>)
     คอลัมน์: [0]สถานะคดี [1]เลขบัตร [2]ชื่อสกุล [3]เพศ [4]อายุ
              [5]สถานะบุคคลในคดี [6]เลขคดี [7]ข้อหา(ย่อ) [8]สน./สภ. [9]พงส."""
     return page.evaluate(
         r"""() => {
-          const tables = Array.from(document.querySelectorAll('table'));
-          // เลือกตารางผลคดีอาญา (มีหัว 'สถานะบุคคลในคดี'/'เลขคดี')
-          let t = tables.find(tb => /สถานะบุคคลในคดี|เลขคดี/.test(tb.innerText || '')) || tables[0];
-          if (!t) return [];
-          const rows = Array.from(t.querySelectorAll('tbody tr'));
-          const src = rows.length ? rows : Array.from(t.querySelectorAll('tr')).slice(1);
-          return src.map(r => {
+          // เลือก grid/table ที่มี 'แถวข้อมูลจริง' มากสุด (>=6 คอลัมน์) — ทน Mendix ที่แยกตารางหัว/ตัว
+          const grids = Array.from(document.querySelectorAll(
+            '.mx-datagrid, .mx-grid, .mx-listview, table'));
+          let bestRows = [];
+          for (const g of grids) {
+            const rows = Array.from(g.querySelectorAll(
+                'tbody tr, .mx-datagrid-body tr, tr'))
+              .filter(r => r.querySelectorAll('td').length >= 6);
+            if (rows.length > bestRows.length) bestRows = rows;
+          }
+          return bestRows.map(r => {
             const td = Array.from(r.querySelectorAll('td')).map(x => x.textContent.trim());
-            if (!td.length) return null;
             return { caseStatus: td[0]||'', id: td[1]||'', name: td[2]||'', sex: td[3]||'',
                      age: td[4]||'', personStatus: td[5]||'', caseNo: td[6]||'',
                      charge: td[7]||'', station: td[8]||'', investigator: td[9]||'' };
-          }).filter(Boolean);
+          });
         }"""
     )
 
@@ -1118,22 +1126,30 @@ def _ssl_open_detail(page, index, note=None):
 
 
 def _ssl_read_detail(page):
-    """อ่าน ข้อหา(เต็ม) + หมายเลขคดี จากหน้ารายละเอียดคดีของ ssl"""
+    """อ่าน ข้อหา(เต็ม) + หมายเลขคดี จากหน้ารายละเอียดคดีของ ssl (Mendix)
+    หมายเหตุ: ค่าใน Mendix อยู่ที่ .value ของ input/textarea (ไม่อยู่ใน innerText)"""
     return page.evaluate(
         r"""() => {
           const clean = s => (s||'').replace(/^\s*\d+\)\s*/,'').trim();
-          // ข้อหา: กล่อง textarea (หน้ารายละเอียดแสดงข้อหาเป็น textarea) เอาอันที่ยาวสุด
-          let charge = '';
+          // อ่านค่าจาก input/textarea ทั้งหมด (Mendix เก็บค่าไว้ที่ .value)
+          const vals = Array.from(document.querySelectorAll('input, textarea'))
+            .map(el => (el.value || '').trim()).filter(Boolean);
+          // ข้อหา = textarea ที่ยาวสุด (กล่องข้อหาเป็น textarea หลายบรรทัด)
           const areas = Array.from(document.querySelectorAll('textarea'))
-                             .map(a => (a.value || a.textContent || '').trim())
-                             .filter(Boolean);
-          if (areas.length) charge = areas.sort((a,b)=>b.length-a.length)[0];
-          // หมายเลขคดี: 'หมายเลขคดี : NNNN/YYYY' หรือรูปแบบ NNNN/YYYY แรกที่เจอ
-          const txt = document.body.innerText || '';
+            .map(a => (a.value || a.textContent || '').trim()).filter(Boolean);
+          let charge = areas.length ? areas.sort((a,b)=>b.length-a.length)[0] : '';
+          if (!charge) {
+            const longs = vals.filter(v => v.length > 15).sort((a,b)=>b.length-a.length);
+            if (longs.length) charge = longs[0];
+          }
+          // หมายเลขคดี = ค่ารูปแบบ NNNN/YYYY (จาก input values ก่อน แล้วค่อย innerText)
           let caseNo = '';
-          let m = txt.match(/หมายเลขคดี\s*:?\s*([0-9]+\/[0-9]{4})/);
-          if (m) caseNo = m[1];
-          else { m = txt.match(/\b([0-9]{1,6}\/[0-9]{4})\b/); if (m) caseNo = m[1]; }
+          for (const v of vals) { const mm = v.match(/^\s*(\d{1,6}\/\d{4})\s*$/); if (mm) { caseNo = mm[1]; break; } }
+          if (!caseNo) {
+            const t = document.body.innerText || '';
+            let m = t.match(/หมายเลขคดี\s*:?\s*(\d{1,6}\/\d{4})/) || t.match(/\b(\d{1,6}\/\d{4})\b/);
+            if (m) caseNo = m[1];
+          }
           return { charge: clean(charge), caseNo: caseNo };
         }"""
     )
@@ -1157,6 +1173,19 @@ def _ssl_close_detail(page):
         return False
 
 
+def _ssl_clear_form(page):
+    """ล้างช่องกรอกเกณฑ์ค้น (เลขบัตร/ชื่อ/นามสกุล) ก่อนค้นรายถัดไป — best-effort"""
+    for selectors in (SSL_ID_SELECTORS, SSL_NAME_SELECTORS, SSL_SURNAME_SELECTORS):
+        for sel in selectors:
+            try:
+                loc = page.locator(sel)
+                if loc.count() > 0:
+                    loc.first.fill("")
+                    break
+            except Exception:
+                pass
+
+
 def search_one_id_ssl(page, national_id, name="", surname="", use_name=False,
                       pause=None, note=None):
     """ช่องทางสำรอง (อัตโนมัติ) — ค้นบน ssl.crimespolice.com
@@ -1170,18 +1199,21 @@ def search_one_id_ssl(page, national_id, name="", surname="", use_name=False,
     P = pause or (lambda d: True)
     N = note or (lambda m: None)
 
-    if not P("เปิดหน้าค้นหา ssl.crimespolice.com"):
+    # Mendix ไม่มี URL ตรงไปฟอร์มค้น — ทำงานบน 'หน้าปัจจุบัน' ที่ผู้ใช้เปิดไว้
+    # (หน้าสืบค้นข้อมูลบุคคล) ไม่ goto ใหม่ · ตรวจว่ามีช่องกรอกเลขบัตรอยู่จริง
+    if not P("ตรวจหน้าสืบค้นข้อมูลบุคคล (ssl.crimespolice.com)"):
         return None
-    page.goto(SSL_SEARCH_URL, wait_until="networkidle")
-    sleep_range(0.4, 1.0)
-
     id_sel = _ssl_find_id_input(page)
     if not id_sel:
         shot = capture_diagnostics(page, "ssl-no-id-input")
         raise RuntimeError(
-            "หน้าค้นหา ssl.crimespolice.com เปลี่ยนไป — ไม่พบช่องกรอกเลขบัตร "
-            "อาจต้องอัปเดต selector (SSL_ID_SELECTORS)"
+            "ไม่พบช่องกรอกเลขบัตรบนหน้า ssl.crimespolice.com — โปรดเปิดหน้า "
+            "'สืบค้นข้อมูลบุคคล' (แท็บบุคคล) ให้พร้อมก่อนเริ่ม "
+            "หรือปรับ selector (SSL_ID_SELECTORS)"
             + (f" · บันทึกหลักฐานไว้ที่ {shot}" if shot else ""))
+    # ล้างเกณฑ์ค้นของรายก่อนหน้า (ฟอร์มเดิมค้างอยู่บนหน้า Mendix)
+    _ssl_clear_form(page)
+    sleep_range(0.2, 0.4)
 
     crit = f"เลขบัตร {_mask_id(national_id)}"
     if use_name and (name or surname):

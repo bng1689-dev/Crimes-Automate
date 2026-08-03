@@ -22,6 +22,7 @@ def _patch_ssl(monkeypatch, rows, details):
     """แทนที่ helper ที่แตะเบราว์เซอร์ทั้งหมด เหลือแต่ตรรกะการวนอ่าน/คัด/แปลงผล"""
     monkeypatch.setattr(engine, "sleep_range", lambda *a, **k: None)
     monkeypatch.setattr(engine, "_ssl_find_id_input", lambda p: "#id")
+    monkeypatch.setattr(engine, "_ssl_clear_form", lambda p: None)
     monkeypatch.setattr(engine, "_ssl_fill_first", lambda *a, **k: True)
     monkeypatch.setattr(engine, "_ssl_ensure_criminal_source", lambda *a, **k: None)
     monkeypatch.setattr(engine, "_ssl_click_search", lambda p: True)
