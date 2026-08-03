@@ -961,6 +961,312 @@ def search_one_id(page, national_id, pause=None, note=None):
     return cases
 
 
+# ===================================================================
+# ช่องทางสำรอง (อัตโนมัติ): ssl.crimespolice.com
+# UI คนละหน้ากับ bdasearch — หน้า "สืบค้นข้อมูลบุคคล" มีช่อง เลขบัตร/ชื่อ/นามสกุล
+# ค้นได้ด้วยเลขบัตร และ/หรือ ชื่อ-นามสกุล อ่านข้อหา(เต็ม)+ปีจากหมายเลขคดี
+# คืนผลรูปแบบเดียวกับ search_one_id เป๊ะ → ใช้ pipeline downstream เดิมได้ทั้งหมด
+#
+# ⚠ selector ด้านล่างอิงจากหน้าจอจริง (label/placeholder ภาษาไทย) — ยังไม่ได้ยืนยัน
+#    กับ DOM จริง ควรตรวจ/ปรับกับหน้าเว็บจริงอีกครั้ง (มี self-check + เก็บ diagnostics ให้)
+# ===================================================================
+SSL_SEARCH_URL = "https://ssl.crimespolice.com/index.html"
+
+SSL_ID_SELECTORS = (
+    'input[placeholder*="เลขบัตรประชาชน"]',
+    'input[placeholder*="13 หลัก"]',
+    'input[placeholder*="คนต่างด้าว"]',
+)
+SSL_NAME_SELECTORS = (
+    'input[placeholder="ชื่อ"]',
+    'input[placeholder="ชื่อ :"]',
+)
+SSL_SURNAME_SELECTORS = (
+    'input[placeholder="นามสกุล"]',
+    'input[placeholder*="นามสกุล"]',
+)
+SSL_CRIMINAL_SOURCE_LABEL = "คดีอาญา"     # ช่องแหล่งข้อมูลที่ต้องติ๊ก (ปกติติ๊กไว้อยู่แล้ว)
+SSL_DETAIL_BUTTON_TEXT = "ดูรายละเอียด"
+SSL_DETAIL_CLOSE_TEXT = "ปิด"
+
+
+def _ssl_find_id_input(page):
+    """หา selector ช่องกรอกเลขบัตรบนหน้า ssl — คืน selector หรือ None (=DOM เปลี่ยน)"""
+    for sel in SSL_ID_SELECTORS:
+        try:
+            if page.locator(sel).count() > 0:
+                return sel
+        except Exception:
+            pass
+    return None
+
+
+def _ssl_fill_first(page, selectors, text):
+    """กรอกข้อความลงช่องแรกที่เจอจากรายการ selector (แบบมนุษย์) — คืน True ถ้ากรอกได้"""
+    for sel in selectors:
+        try:
+            if page.locator(sel).count() > 0:
+                human_type(page, sel, text)
+                return True
+        except Exception:
+            pass
+    return False
+
+
+def _ssl_ensure_criminal_source(page, note=None):
+    """ติ๊กช่องแหล่งข้อมูล 'คดีอาญา' ให้แน่ใจ (best-effort — ปกติติ๊กไว้แล้ว)"""
+    N = note or (lambda m: None)
+    try:
+        ok = page.evaluate(
+            r"""(label) => {
+              const boxes = Array.from(document.querySelectorAll('input[type="checkbox"]'));
+              for (const cb of boxes) {
+                const host = cb.closest('label') || cb.parentElement;
+                const txt = ((host && host.textContent) || '').replace(/\s+/g,'');
+                if (txt === label || txt.includes(label)) {
+                  if (!cb.checked) cb.click();
+                  return true;
+                }
+              }
+              return false;
+            }""",
+            SSL_CRIMINAL_SOURCE_LABEL,
+        )
+        N("ติ๊กแหล่งข้อมูล 'คดีอาญา': " + ("ตรวจแล้ว ✓" if ok else "ไม่พบช่อง (ใช้ค่าเริ่มต้น)"))
+    except Exception:
+        pass
+
+
+def _ssl_click_search(page):
+    """กดปุ่ม 'ค้นหา' บนฟอร์มค้นบุคคล ssl (ปุ่มแรกในหน้า = ปุ่มค้นหลัก)"""
+    for sel in ('button:has-text("ค้นหา")', 'a:has-text("ค้นหา")',
+                'input[type="submit"][value*="ค้นหา"]'):
+        try:
+            loc = page.locator(sel)
+            if loc.count() > 0:
+                human_move_to(page, loc.first)
+                loc.first.click()
+                return True
+        except Exception:
+            pass
+    ok = page.evaluate(
+        r"""() => {
+          const els = Array.from(document.querySelectorAll('button, a, input[type=submit], div'));
+          const t = els.find(e => (((e.textContent || e.value || '') + '').trim()) === 'ค้นหา');
+          if (t) { (t.closest('button,[role=button]') || t).click(); return true; }
+          return false;
+        }"""
+    )
+    return bool(ok)
+
+
+def _ssl_read_rows(page):
+    """อ่านแถวผลค้นคดีอาญาของ ssl
+    คอลัมน์: [0]สถานะคดี [1]เลขบัตร [2]ชื่อสกุล [3]เพศ [4]อายุ
+             [5]สถานะบุคคลในคดี [6]เลขคดี [7]ข้อหา(ย่อ) [8]สน./สภ. [9]พงส."""
+    return page.evaluate(
+        r"""() => {
+          const tables = Array.from(document.querySelectorAll('table'));
+          // เลือกตารางผลคดีอาญา (มีหัว 'สถานะบุคคลในคดี'/'เลขคดี')
+          let t = tables.find(tb => /สถานะบุคคลในคดี|เลขคดี/.test(tb.innerText || '')) || tables[0];
+          if (!t) return [];
+          const rows = Array.from(t.querySelectorAll('tbody tr'));
+          const src = rows.length ? rows : Array.from(t.querySelectorAll('tr')).slice(1);
+          return src.map(r => {
+            const td = Array.from(r.querySelectorAll('td')).map(x => x.textContent.trim());
+            if (!td.length) return null;
+            return { caseStatus: td[0]||'', id: td[1]||'', name: td[2]||'', sex: td[3]||'',
+                     age: td[4]||'', personStatus: td[5]||'', caseNo: td[6]||'',
+                     charge: td[7]||'', station: td[8]||'', investigator: td[9]||'' };
+          }).filter(Boolean);
+        }"""
+    )
+
+
+def _ssl_open_detail(page, index, note=None):
+    """เลือกแถวลำดับ index แล้วเปิดหน้ารายละเอียด (เลือกแถว → ปุ่ม 'ดูรายละเอียด' / ดับเบิลคลิก)"""
+    N = note or (lambda m: None)
+    try:
+        rows = page.locator("table tbody tr")
+        if rows.count() == 0:
+            rows = page.locator("table tr")
+        target = rows.nth(index)
+        radio = target.locator('input[type="radio"], input[type="checkbox"]')
+        if radio.count() > 0:
+            radio.first.click()
+        else:
+            human_move_to(page, target)
+            target.click()
+    except Exception:
+        pass
+    sleep_range(0.2, 0.5)
+    for sel in (f'button:has-text("{SSL_DETAIL_BUTTON_TEXT}")',
+                f'a:has-text("{SSL_DETAIL_BUTTON_TEXT}")'):
+        try:
+            loc = page.locator(sel)
+            if loc.count() > 0:
+                human_move_to(page, loc.first)
+                loc.first.click()
+                return True
+        except Exception:
+            pass
+    try:
+        page.locator("table tbody tr").nth(index).dblclick()
+        return True
+    except Exception:
+        return False
+
+
+def _ssl_read_detail(page):
+    """อ่าน ข้อหา(เต็ม) + หมายเลขคดี จากหน้ารายละเอียดคดีของ ssl"""
+    return page.evaluate(
+        r"""() => {
+          const clean = s => (s||'').replace(/^\s*\d+\)\s*/,'').trim();
+          // ข้อหา: กล่อง textarea (หน้ารายละเอียดแสดงข้อหาเป็น textarea) เอาอันที่ยาวสุด
+          let charge = '';
+          const areas = Array.from(document.querySelectorAll('textarea'))
+                             .map(a => (a.value || a.textContent || '').trim())
+                             .filter(Boolean);
+          if (areas.length) charge = areas.sort((a,b)=>b.length-a.length)[0];
+          // หมายเลขคดี: 'หมายเลขคดี : NNNN/YYYY' หรือรูปแบบ NNNN/YYYY แรกที่เจอ
+          const txt = document.body.innerText || '';
+          let caseNo = '';
+          let m = txt.match(/หมายเลขคดี\s*:?\s*([0-9]+\/[0-9]{4})/);
+          if (m) caseNo = m[1];
+          else { m = txt.match(/\b([0-9]{1,6}\/[0-9]{4})\b/); if (m) caseNo = m[1]; }
+          return { charge: clean(charge), caseNo: caseNo };
+        }"""
+    )
+
+
+def _ssl_close_detail(page):
+    """ปิดหน้ารายละเอียดกลับไปหน้าผลค้น"""
+    for sel in (f'button:has-text("{SSL_DETAIL_CLOSE_TEXT}")',
+                f'a:has-text("{SSL_DETAIL_CLOSE_TEXT}")'):
+        try:
+            loc = page.locator(sel)
+            if loc.count() > 0:
+                loc.last.click()
+                return True
+        except Exception:
+            pass
+    try:
+        page.keyboard.press("Escape")
+        return True
+    except Exception:
+        return False
+
+
+def search_one_id_ssl(page, national_id, name="", surname="", use_name=False,
+                      pause=None, note=None):
+    """ช่องทางสำรอง (อัตโนมัติ) — ค้นบน ssl.crimespolice.com
+
+    ค้นด้วยเลขบัตร (เสมอ) และ/หรือ ชื่อ-นามสกุล (เมื่อ use_name=True และมีค่า)
+    อ่านข้อหาเต็มจากหน้ารายละเอียด + ปีจากหมายเลขคดี · เก็บเฉพาะสถานะ 'ผู้ต้องหา'
+    คืน list[case dict] แบบเดียวกับ search_one_id · [] ไม่พบ · None ถูกสั่งหยุด
+
+    ⚠ selector อิงหน้าจอจริง — ควรตรวจ/ปรับกับ DOM จริงของ ssl.crimespolice.com
+    """
+    P = pause or (lambda d: True)
+    N = note or (lambda m: None)
+
+    if not P("เปิดหน้าค้นหา ssl.crimespolice.com"):
+        return None
+    page.goto(SSL_SEARCH_URL, wait_until="networkidle")
+    sleep_range(0.4, 1.0)
+
+    id_sel = _ssl_find_id_input(page)
+    if not id_sel:
+        shot = capture_diagnostics(page, "ssl-no-id-input")
+        raise RuntimeError(
+            "หน้าค้นหา ssl.crimespolice.com เปลี่ยนไป — ไม่พบช่องกรอกเลขบัตร "
+            "อาจต้องอัปเดต selector (SSL_ID_SELECTORS)"
+            + (f" · บันทึกหลักฐานไว้ที่ {shot}" if shot else ""))
+
+    crit = f"เลขบัตร {_mask_id(national_id)}"
+    if use_name and (name or surname):
+        crit += f" + ชื่อ {(name + ' ' + surname).strip()}"
+    if not P(f"กรอกเกณฑ์ค้น: {crit}"):
+        return None
+    _ssl_fill_first(page, SSL_ID_SELECTORS, national_id)
+    if use_name and name:
+        _ssl_fill_first(page, SSL_NAME_SELECTORS, name)
+    if use_name and surname:
+        _ssl_fill_first(page, SSL_SURNAME_SELECTORS, surname)
+    N("กรอกเกณฑ์ค้นแล้ว")
+    sleep_range(0.2, 0.5)
+
+    _ssl_ensure_criminal_source(page, note=N)
+    sleep_range(0.2, 0.5)
+
+    if not P("กดปุ่มค้นหา"):
+        return None
+    clicked = _ssl_click_search(page)
+    N("กดปุ่มค้นหา: " + ("สำเร็จ ✓" if clicked else "ไม่พบปุ่ม/กดไม่ได้ ✗"))
+    # ป๊อบอัพระบุเหตุผล (ถ้ามีเหมือน bdasearch) — best-effort, timeout สั้น
+    try:
+        confirm_search_reason(page, note=N, timeout=3000)
+    except Exception:
+        pass
+    try:
+        page.wait_for_load_state("networkidle", timeout=20000)
+    except PWTimeout:
+        pass
+
+    if not P("รอผลการค้น แล้วอ่านรายการคดีอาญา"):
+        return None
+    wait_for_results(page)
+    sleep_range(0.4, 0.9)
+
+    rows = _ssl_read_rows(page)
+    N(f"พบผลในตาราง {len(rows)} แถว")
+    if not rows:
+        return []
+
+    cases = []
+    for idx, row in enumerate(rows):
+        person = row.get("personStatus", "") or ""
+        entry = {"returned_id": row.get("id", ""), "table_id": row.get("id", ""),
+                 "status": person}
+        # เก็บเฉพาะสถานะ 'ผู้ต้องหา'
+        if person and "ผู้ต้องหา" not in person:
+            entry["skip"] = True
+            N(f"แถว {idx+1}: สถานะ '{person}' ไม่ใช่ผู้ต้องหา → ข้าม")
+            cases.append(entry)
+            continue
+
+        year = extract_year(row.get("caseNo", ""))
+        charge = (row.get("charge", "") or "").strip()   # ข้อหาย่อจากตาราง (fallback)
+        case_no = row.get("caseNo", "")
+
+        # เปิดรายละเอียดเพื่อดึงข้อหาเต็ม (ตารางแสดงข้อหาแบบย่อ)
+        if P(f"เปิดรายละเอียดคดีลำดับ {idx+1} เพื่ออ่านข้อหาเต็ม") is False:
+            return None
+        if _ssl_open_detail(page, idx, note=N):
+            sleep_range(0.5, 1.1)
+            try:
+                data = _ssl_read_detail(page)
+                if data.get("charge"):
+                    charge = data["charge"]
+                if not year and data.get("caseNo"):
+                    year = extract_year(data["caseNo"])
+                if not case_no and data.get("caseNo"):
+                    case_no = data["caseNo"]
+            except Exception:
+                pass
+            _ssl_close_detail(page)
+            sleep_range(0.3, 0.8)
+
+        entry["skip"] = False
+        entry["charge"] = _clean_charge(charge)
+        entry["year"] = year
+        entry["case_no"] = case_no
+        N(f"แถว {idx+1}: {entry['charge'] or '(ไม่ระบุข้อหา)'} ปี {year or '-'} (ผู้ต้องหา) → บันทึก")
+        cases.append(entry)
+
+    return cases
+
+
 def save_workbook_report(wb, xlsx):
     """บันทึกไฟล์ แล้วคืน (path|None, status, message)
 

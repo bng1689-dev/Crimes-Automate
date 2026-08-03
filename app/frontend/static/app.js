@@ -270,11 +270,13 @@ let runStarted = false;   // กดเริ่มค้นหาไปแล้
 $("#btnStart").onclick = async()=>{
   if($("#btnStart").disabled) return;
   $("#btnStart").disabled = true;   // ปิดปุ่มทันทีที่กด (กันกดซ้ำ + ขึ้นสีเทา)
-  const manual = !!($("#cfgManualMode") && $("#cfgManualMode").checked);
+  const channel = ($("#cfgChannel") && $("#cfgChannel").value) || "auto";
+  const manual = channel === "manual";
   const r = await api("/api/run/start",{method:"POST",headers:{"Content-Type":"application/json"},
     body:JSON.stringify({account:$("#acctInput").value,
                          step_mode:$("#cfgStepMode").checked && !manual,
-                         channel: manual ? "manual" : "auto"})});
+                         channel: channel,
+                         ssl_use_name: channel==="ssl" && !!($("#cfgSslName") && $("#cfgSslName").checked)})});
   if(r && r.error){
     alert(r.error);
     $("#btnStart").disabled = false;   // เริ่มไม่สำเร็จ → เปิดปุ่มคืน
@@ -283,12 +285,17 @@ $("#btnStart").onclick = async()=>{
   runStarted = true;   // เริ่มงานแล้ว — ค้างสีเทาจนกว่าจะเพิ่มไฟล์ใหม่/เริ่มรอบใหม่
 };
 
-// โหมดกรอกมือ (สำรอง) กับโหมดทีละขั้น ใช้ร่วมกันไม่ได้ — ติ๊กอันหนึ่งปิดอีกอัน
-$("#cfgManualMode") && ($("#cfgManualMode").onchange = ()=>{
-  const on = $("#cfgManualMode").checked;
-  if(on && $("#cfgStepMode")) $("#cfgStepMode").checked = false;
-  if($("#cfgStepMode")) $("#cfgStepMode").disabled = on;
-});
+// ตัวเลือกช่องทาง: แสดงตัวเลือก 'ค้นด้วยชื่อ' เฉพาะ ssl + ปิดโหมดทีละขั้นเมื่อเลือกกรอกมือ
+function onChannelChange(){
+  const ch = ($("#cfgChannel") && $("#cfgChannel").value) || "auto";
+  const sslRow = $("#cfgSslNameRow");
+  if(sslRow){ sslRow.classList.toggle("hidden", ch!=="ssl"); sslRow.style.display = (ch==="ssl")?"":"none"; }
+  if($("#cfgStepMode")){
+    if(ch==="manual") $("#cfgStepMode").checked = false;
+    $("#cfgStepMode").disabled = (ch==="manual");
+  }
+}
+$("#cfgChannel") && ($("#cfgChannel").onchange = onChannelChange);
 
 /* ---------- run control ---------- */
 $("#btnConfirmLogin").onclick = ()=>api("/api/run/confirm-login",{method:"POST"});
@@ -450,8 +457,9 @@ function updateBanner(s){
   banner.classList.toggle("hidden", !visible);
   if(!visible){ return; }
   const names = {launching:"กำลังเปิดเบราว์เซอร์",awaiting_login:"รอยืนยัน login",running:"กำลังค้นหา",done:"เสร็จสมบูรณ์",stopped:"หยุดแล้ว",error:"ผิดพลาด"};
-  $("#rbState").textContent = (names[s.state]||s.state)
-    + (s.channel==="manual" ? " · ✍️ กรอกมือ (สำรอง)" : "")
+  const chLabel = s.channel==="manual" ? " · ✍️ กรอกมือ (สำรอง)"
+                : s.channel==="ssl" ? " · 🔀 เว็บสำรอง (ssl)" : "";
+  $("#rbState").textContent = (names[s.state]||s.state) + chLabel
     + (s.step_mode ? " · ทีละขั้น" : "")
     + (s.recording ? ` · 🔴 บันทึก ${s.recording_steps||0} สเต็ป` : "");
   // โหมดทีละขั้น: เน้นแสดงขั้นปัจจุบัน

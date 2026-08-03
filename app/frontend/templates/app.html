@@ -335,9 +335,17 @@
           <label class="remember-row" style="margin-top:10px" title="ระบบจะหยุดรอให้กด 'ทำขั้นต่อไป' ทีละสเต็ป เพื่อดูจุดที่ผิดพลาด">
             <input id="cfgStepMode" type="checkbox"> <span>🔎 โหมดทีละขั้น (Step-by-step) — เดินทีละสเต็ปเพื่อดูจุดที่ผิดพลาด</span>
           </label>
-          <label class="remember-row" style="margin-top:8px" title="ช่องทางสำรอง: ค้น CRIMES เอง แล้วกรอกผลเข้าโปรแกรม — ใช้ได้แม้เว็บเปลี่ยน DOM/ล่ม/ล็อกอินไม่ได้">
-            <input id="cfgManualMode" type="checkbox"> <span>✍️ โหมดกรอกมือ (ช่องทางสำรอง) — ค้นเองแล้วกรอกผล ใช้ได้แม้เว็บ CRIMES เปลี่ยน/ล่ม</span>
-          </label>
+          <div class="remember-row" style="margin-top:10px;display:block" title="เลือกช่องทางสืบค้น — สลับไปช่องทางสำรองได้เมื่อช่องทางหลักใช้ไม่ได้">
+            <div style="font-size:12.5px;color:var(--mut);margin-bottom:6px">🔀 ช่องทางค้นหา</div>
+            <select id="cfgChannel" class="field-sm" style="width:100%">
+              <option value="auto">อัตโนมัติ — เว็บหลัก (bdasearch)</option>
+              <option value="ssl">อัตโนมัติ — เว็บสำรอง (ssl.crimespolice.com)</option>
+              <option value="manual">กรอกมือ (สำรอง) — ค้นเองแล้วกรอกผล</option>
+            </select>
+            <label class="chk hidden" id="cfgSslNameRow" style="margin-top:8px;display:none">
+              <input id="cfgSslName" type="checkbox"> ค้นด้วยชื่อ-นามสกุลด้วย (ถ้ามีคอลัมน์ในไฟล์)
+            </label>
+          </div>
         </div>
       </div>
       <div class="card">

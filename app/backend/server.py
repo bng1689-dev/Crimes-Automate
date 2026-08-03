@@ -451,15 +451,17 @@ def api_run_start():
     manager.current_user_id = session.get("user_id", 0)
     speed = auth.load_config().get("search_speed", engine.DEFAULT_SPEED)
     step_mode = bool(data.get("step_mode"))
-    # ช่องทางค้น: auto = ยิงเว็บ CRIMES อัตโนมัติ (ดีฟอลต์) · manual = กรอกมือ (ช่องทางสำรอง)
+    # ช่องทางค้น: auto = เว็บหลัก bdasearch (ดีฟอลต์) · ssl = เว็บสำรอง ssl.crimespolice.com
+    # (อัตโนมัติ) · manual = กรอกมือ (ช่องทางสำรอง)
     channel = (data.get("channel") or "auto").strip().lower()
-    if channel not in ("auto", "manual"):
+    if channel not in ("auto", "ssl", "manual"):
         channel = "auto"
+    ssl_use_name = bool(data.get("ssl_use_name"))   # ช่องทาง ssl: ค้นด้วยชื่อ-นามสกุลด้วย
     # บันทึกสเต็ป: ถ้าไม่ส่ง record มา ให้ตามค่า step_mode (โหมดทีละขั้น=บันทึกอัตโนมัติ)
     record = data.get("record")
     record = bool(record) if record is not None else None
     ok, msg = manager.start(jobs, account, speed=speed, step_mode=step_mode,
-                            record=record, channel=channel)
+                            record=record, channel=channel, ssl_use_name=ssl_use_name)
     return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
 
 

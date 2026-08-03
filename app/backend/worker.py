@@ -98,7 +98,9 @@ class RunManager:
         self._page = None            # หน้าเบราว์เซอร์ปัจจุบัน (ให้ตัวบันทึกเข้าถึงได้)
         self._recorder = None        # engine.ManualRecorder ของรอบนี้ (ถ้าเปิดบันทึก)
         # ── ช่องทางค้น + โหมดกรอกมือ (ช่องทางสำรอง) ──
-        self.channel = "auto"        # auto = ยิงเว็บ CRIMES อัตโนมัติ · manual = กรอกมือ (สำรอง)
+        # auto = ยิงเว็บหลัก bdasearch · ssl = ยิงเว็บสำรอง ssl.crimespolice.com (อัตโนมัติ) · manual = กรอกมือ
+        self.channel = "auto"
+        self.ssl_use_name = False    # ช่องทาง ssl: ค้นด้วยชื่อ-นามสกุลด้วย (ถ้ามีคอลัมน์)
         self.awaiting_manual = False # กำลังรอผู้ใช้กรอกผลของแถวปัจจุบันผ่านหน้าจอ
         self.manual_national_id = "" # เลขบัตรเต็มของแถวปัจจุบัน (ข้อมูลของผู้ใช้เอง — ไว้ค้นบน CRIMES)
         self.manual_name = ""        # ชื่อ-นามสกุลของแถว (จากไฟล์ ถ้ามีคอลัมน์) ช่วยกรอก
@@ -151,7 +153,8 @@ class RunManager:
     def is_busy(self):
         return self.state in ("launching", "awaiting_login", "running")
 
-    def start(self, jobs, account="", speed=None, step_mode=False, record=None, channel="auto"):
+    def start(self, jobs, account="", speed=None, step_mode=False, record=None,
+              channel="auto", ssl_use_name=False):
         if self.is_busy():
             return False, "มีงานกำลังทำงานอยู่"
         # ปิดเบราว์เซอร์ของรอบก่อน (ถ้าเปิดค้าง) แล้วรอให้ 'ปล่อยโปรไฟล์' ก่อนเปิดใหม่
@@ -165,7 +168,8 @@ class RunManager:
         self.account = account
         if speed is not None:
             self.speed = engine.clamp_speed(speed)
-        self.channel = "manual" if channel == "manual" else "auto"
+        self.channel = channel if channel in ("auto", "ssl", "manual") else "auto"
+        self.ssl_use_name = bool(ssl_use_name)
         # โหมดกรอกมือ = ช่องทางสำรอง ไม่ใช้กลไกทีละขั้น/ตัวบันทึกของช่องทางอัตโนมัติ
         self.step_mode = bool(step_mode) and self.channel != "manual"
         # บันทึกสเต็ป: ถ้าไม่ระบุ ให้เปิดอัตโนมัติเมื่ออยู่โหมดทีละขั้น (การทำงานแบบเมนนวล)
@@ -275,20 +279,25 @@ class RunManager:
             except Exception:
                 pass
 
-    def _row_name_hint(self, ws, row, job):
-        """อ่านชื่อ-นามสกุลของแถว (ถ้ามีคอลัมน์ที่ตรวจพบ/ระบุไว้) ไว้ช่วยกรอกในโหมดสำรอง"""
-        parts = []
+    def _row_name_parts(self, ws, row, job):
+        """อ่าน (ชื่อ, นามสกุล) ของแถวแยกช่อง (ถ้ามีคอลัมน์ที่ตรวจพบ/ระบุไว้)
+        ใช้ทั้งเติมช่องค้นในโหมดกรอกมือ และกรอกฟอร์มค้นในช่องทาง ssl"""
+        out = []
         for key in ("name_col", "surname_col"):
             letter = job.get(key)
-            if not letter:
-                continue
-            try:
-                v = ws.cell(row=row, column=engine.col_letter_to_num(letter)).value
-            except Exception:
-                v = None
-            if v is not None and str(v).strip():
-                parts.append(str(v).strip())
-        return " ".join(parts)
+            v = None
+            if letter:
+                try:
+                    v = ws.cell(row=row, column=engine.col_letter_to_num(letter)).value
+                except Exception:
+                    v = None
+            out.append(str(v).strip() if v is not None and str(v).strip() else "")
+        return out[0], out[1]
+
+    def _row_name_hint(self, ws, row, job):
+        """ชื่อ-นามสกุลของแถวเป็นสตริงเดียว ไว้ช่วยกรอกในโหมดกรอกมือ"""
+        name, surname = self._row_name_parts(ws, row, job)
+        return " ".join(p for p in (name, surname) if p)
 
     def _manual_search_one(self, row, national_id, name_hint=""):
         """ช่องทางสำรอง (กรอกมือ): หยุดรอให้ผู้ใช้กรอกผลของแถวนี้ผ่านหน้าจอ แล้วคืนผลรูปแบบเดียว
@@ -386,11 +395,13 @@ class RunManager:
                               "โหมดนี้ถูกตรวจจับว่าเป็นบอทง่ายกว่า Chrome จริง · "
                               "แนะนำติดตั้ง/เปิด Google Chrome เพื่อความปลอดภัยสูงสุด")
 
+                # หน้าเริ่มต้นสำหรับล็อกอิน — ต่างกันตามช่องทาง (ssl ใช้เว็บสำรอง)
+                start_url = engine.SSL_SEARCH_URL if self.channel == "ssl" else engine.SEARCH_URL
                 page = None
                 if ctx is not None:
                     page = ctx.pages[0] if ctx.pages else ctx.new_page()
                     try:
-                        page.goto(engine.SEARCH_URL)
+                        page.goto(start_url)
                     except Exception:
                         pass   # โหมดกรอกมือไม่บังคับเปิดหน้าค้นได้สำเร็จ
 
@@ -617,9 +628,16 @@ class RunManager:
 
             try:
                 if self.channel == "manual":
-                    # ช่องทางสำรอง: รอผู้ใช้กรอกผลของแถวนี้เอง
+                    # ช่องทางสำรอง (กรอกมือ): รอผู้ใช้กรอกผลของแถวนี้เอง
                     cases = self._manual_search_one(
                         row, normalized, self._row_name_hint(ws, row, job))
+                elif self.channel == "ssl":
+                    # ช่องทางสำรอง (อัตโนมัติ): ยิงเว็บ ssl.crimespolice.com
+                    name, surname = self._row_name_parts(ws, row, job)
+                    cases = engine.search_one_id_ssl(
+                        page, normalized, name=name, surname=surname,
+                        use_name=self.ssl_use_name,
+                        pause=self._pause_step, note=self._step_note)
                 else:
                     cases = engine.search_one_id(page, normalized,
                                                  pause=self._pause_step, note=self._step_note)
