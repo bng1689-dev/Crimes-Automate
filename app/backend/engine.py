@@ -970,28 +970,33 @@ def search_one_id(page, national_id, pause=None, note=None):
 # ค้นด้วยเลขบัตร และ/หรือ ชื่อ-นามสกุล · อ่านข้อหา(เต็ม)+ปีจากหมายเลขคดี
 # คืนผลรูปแบบเดียวกับ search_one_id เป๊ะ → ใช้ pipeline downstream เดิมได้ทั้งหมด
 #
-# ⚠ selector อิงจากหน้าจอ/HTML จริง (placeholder ภาษาไทย + โครง Mendix grid) — อินพุต
-#    (placeholder) ค่อนข้างชัวร์ แต่ grid ผล/หน้ารายละเอียดยังควรตรวจกับ DOM จริงอีกครั้ง
-#    (มี self-check + เก็บ diagnostics ให้)
+# selector อิงจาก DOM จริง (Mendix name=<Entity>/<Attribute> + attr row/column/key ของ data grid)
+#    รวมศูนย์ที่ค่าคงที่ SSL_* · เปิดรายละเอียดด้วยดับเบิลคลิกแถว · มี self-check + diagnostics
 # ===================================================================
 # หน้าเริ่มต้น (พอร์ทัล Mendix) — ใช้ตอนล็อกอินเท่านั้น ไม่ใช่ route ของฟอร์มค้น
 SSL_SEARCH_URL = "https://ssl.crimespolice.com/index.html"
 
+# selector อิงจาก DOM จริง (Mendix ใช้ attribute name=<Entity>/<Attribute> ที่เสถียร)
+# ใช้ name ก่อน แล้ว fallback เป็น placeholder เผื่อ entity/หน้าเปลี่ยน
 SSL_ID_SELECTORS = (
+    'input[name="CentralSearch.ParamsSearch_Person/RegistrationID"]',
     'input[placeholder*="เลขบัตรประชาชน"]',
     'input[placeholder*="13 หลัก"]',
-    'input[placeholder*="คนต่างด้าว"]',
 )
 SSL_NAME_SELECTORS = (
+    'input[name="CentralSearch.ParamsSearch_Person/FirstName"]',
     'input[placeholder="ชื่อ"]',
-    'input[placeholder="ชื่อ :"]',
 )
 SSL_SURNAME_SELECTORS = (
+    'input[name="CentralSearch.ParamsSearch_Person/LastName"]',
     'input[placeholder="นามสกุล"]',
-    'input[placeholder*="นามสกุล"]',
 )
-SSL_CRIMINAL_SOURCE_LABEL = "คดีอาญา"     # ช่องแหล่งข้อมูลที่ต้องติ๊ก (ปกติติ๊กไว้อยู่แล้ว)
-SSL_DETAIL_BUTTON_TEXT = "ดูรายละเอียด"
+# ติ๊ก 'เฉพาะคดีอาญา' (checkbox Boolean ของฟอร์มค้น)
+SSL_CRIMINAL_CHECKBOX = 'input[name="CentralSearch.ParamsSearch_Person/IsCheck_CrimeCase"]'
+SSL_CRIMINAL_SOURCE_LABEL = "คดีอาญา"     # fallback (หา checkbox จากข้อความ label)
+# หน้ารายละเอียดคดี (เปิดด้วยดับเบิลคลิกแถว)
+SSL_CHARGE_SELECTOR = 'textarea[name="CrimeCase.CrimeCase/DisplayCharge"]'   # กล่องข้อหา (เต็ม)
+SSL_CASENO_SELECTOR = 'input[name="CrimeCase.CrimeCase/CaseNo"]'             # หมายเลขคดี (เอาปี)
 SSL_DETAIL_CLOSE_TEXT = "ปิด"
 
 
@@ -1019,8 +1024,21 @@ def _ssl_fill_first(page, selectors, text):
 
 
 def _ssl_ensure_criminal_source(page, note=None):
-    """ติ๊กช่องแหล่งข้อมูล 'คดีอาญา' ให้แน่ใจ (best-effort — ปกติติ๊กไว้แล้ว)"""
+    """ติ๊ก 'เฉพาะคดีอาญา' ให้แน่ใจ — ใช้ checkbox โดยตรง (name) ก่อน แล้ว fallback ที่ label"""
     N = note or (lambda m: None)
+    try:
+        cb = page.locator(SSL_CRIMINAL_CHECKBOX)
+        if cb.count() > 0:
+            try:
+                if not cb.first.is_checked():
+                    cb.first.click()
+            except Exception:
+                cb.first.click()
+            N("ติ๊ก 'เฉพาะคดีอาญา' แล้ว ✓")
+            return
+    except Exception:
+        pass
+    # fallback: หา checkbox จากข้อความ label ข้าง ๆ
     try:
         ok = page.evaluate(
             r"""(label) => {
@@ -1037,29 +1055,30 @@ def _ssl_ensure_criminal_source(page, note=None):
             }""",
             SSL_CRIMINAL_SOURCE_LABEL,
         )
-        N("ติ๊กแหล่งข้อมูล 'คดีอาญา': " + ("ตรวจแล้ว ✓" if ok else "ไม่พบช่อง (ใช้ค่าเริ่มต้น)"))
+        N("ติ๊ก 'คดีอาญา' (fallback): " + ("✓" if ok else "ไม่พบช่อง (ใช้ค่าเริ่มต้น)"))
     except Exception:
         pass
 
 
 def _ssl_click_search(page):
-    """กดปุ่ม 'ค้นหา' บนฟอร์มค้นบุคคล ssl (ปุ่มแรกในหน้า = ปุ่มค้นหลัก)"""
-    for sel in ('button:has-text("ค้นหา")', 'a:has-text("ค้นหา")',
-                'input[type="submit"][value*="ค้นหา"]'):
-        try:
-            loc = page.locator(sel)
-            if loc.count() > 0:
-                human_move_to(page, loc.first)
-                loc.first.click()
-                return True
-        except Exception:
-            pass
+    """กดปุ่ม 'ค้นหา' — ปุ่ม Mendix/Dijit (caption อยู่ใน span.mendix_Button_caption)
+    มี 'ค้นหา' 2 จุด (ฟอร์มหลัก + ตัวกรองในตาราง) → เอาอันแรก (ฟอร์มหลักอยู่บนสุดของ DOM)"""
+    try:
+        caps = page.locator('span.mendix_Button_caption', has_text="ค้นหา")
+        if caps.count() > 0:
+            human_move_to(page, caps.first)
+            caps.first.click()
+            return True
+    except Exception:
+        pass
     ok = page.evaluate(
         r"""() => {
-          const els = Array.from(document.querySelectorAll('button, a, input[type=submit], div'));
-          const t = els.find(e => (((e.textContent || e.value || '') + '').trim()) === 'ค้นหา');
-          if (t) { (t.closest('button,[role=button]') || t).click(); return true; }
-          return false;
+          const caps = Array.from(document.querySelectorAll(
+            '.mendix_Button_caption, .dijitButtonText, button, a, div'));
+          const c = caps.find(e => (((e.textContent || e.value || '') + '').trim()) === 'ค้นหา');
+          if (!c) return false;
+          (c.closest('.dijitButton, [role=button], button') || c).click();
+          return true;
         }"""
     )
     return bool(ok)
@@ -1071,17 +1090,38 @@ def _ssl_read_rows(page):
              [5]สถานะบุคคลในคดี [6]เลขคดี [7]ข้อหา(ย่อ) [8]สน./สภ. [9]พงส."""
     return page.evaluate(
         r"""() => {
-          // เลือก grid/table ที่มี 'แถวข้อมูลจริง' มากสุด (>=6 คอลัมน์) — ทน Mendix ที่แยกตารางหัว/ตัว
-          const grids = Array.from(document.querySelectorAll(
-            '.mx-datagrid, .mx-grid, .mx-listview, table'));
-          let bestRows = [];
-          for (const g of grids) {
-            const rows = Array.from(g.querySelectorAll(
-                'tbody tr, .mx-datagrid-body tr, tr'))
-              .filter(r => r.querySelectorAll('td').length >= 6);
-            if (rows.length > bestRows.length) bestRows = rows;
+          // Mendix data grid: cell มี attr row/column/key — จับกลุ่มตาม row, อ่านตาม column/key
+          const cells = Array.from(document.querySelectorAll('[row][column]'));
+          if (cells.length) {
+            const rows = {};
+            for (const c of cells) {
+              const r = c.getAttribute('row');
+              if (r === null) continue;
+              const col = parseInt(c.getAttribute('column'), 10);
+              const key = c.getAttribute('key') || '';
+              const txt = (c.textContent || '').trim();
+              const o = (rows[r] = rows[r] || {cells:{}, keys:{}});
+              if (!isNaN(col)) o.cells[col] = txt;
+              if (key) o.keys[key] = txt;
+            }
+            return Object.keys(rows).sort((a,b)=>(+a)-(+b)).map(r => {
+              const o = rows[r];
+              return { caseStatus: o.cells[0]||'', id: o.cells[1]||'', name: o.cells[2]||'',
+                       sex: o.cells[3]||'', age: o.cells[4]||'',
+                       personStatus: o.keys['PeopleStatusType'] || o.cells[5] || '',
+                       caseNo: o.cells[6]||'', charge: o.cells[7]||'',
+                       station: o.cells[8]||'', investigator: o.cells[9]||'' };
+            });
           }
-          return bestRows.map(r => {
+          // fallback: ตารางทั่วไป (เลือกตารางที่มีแถวข้อมูลจริงมากสุด >=6 คอลัมน์)
+          const grids = Array.from(document.querySelectorAll('table'));
+          let best = [];
+          for (const g of grids) {
+            const rs = Array.from(g.querySelectorAll('tbody tr, tr'))
+              .filter(x => x.querySelectorAll('td').length >= 6);
+            if (rs.length > best.length) best = rs;
+          }
+          return best.map(r => {
             const td = Array.from(r.querySelectorAll('td')).map(x => x.textContent.trim());
             return { caseStatus: td[0]||'', id: td[1]||'', name: td[2]||'', sex: td[3]||'',
                      age: td[4]||'', personStatus: td[5]||'', caseNo: td[6]||'',
@@ -1092,63 +1132,51 @@ def _ssl_read_rows(page):
 
 
 def _ssl_open_detail(page, index, note=None):
-    """เลือกแถวลำดับ index แล้วเปิดหน้ารายละเอียด (เลือกแถว → ปุ่ม 'ดูรายละเอียด' / ดับเบิลคลิก)"""
+    """เปิดหน้ารายละเอียดของแถวลำดับ index ด้วย 'ดับเบิลคลิกแถว' (ตาม UI Mendix จริง)"""
     N = note or (lambda m: None)
+    # หา cell ที่ attr row=index แล้วดับเบิลคลิกที่แถว (ancestor tr)
     try:
-        rows = page.locator("table tbody tr")
-        if rows.count() == 0:
-            rows = page.locator("table tr")
-        target = rows.nth(index)
-        radio = target.locator('input[type="radio"], input[type="checkbox"]')
-        if radio.count() > 0:
-            radio.first.click()
-        else:
+        cells = page.locator(f'[row="{index}"][column]')
+        if cells.count() > 0:
+            cell = cells.first
+            rows = cell.locator('xpath=ancestor::tr[1]')
+            target = rows.first if rows.count() > 0 else cell
             human_move_to(page, target)
-            target.click()
+            target.dblclick()
+            return True
     except Exception:
         pass
-    sleep_range(0.2, 0.5)
-    for sel in (f'button:has-text("{SSL_DETAIL_BUTTON_TEXT}")',
-                f'a:has-text("{SSL_DETAIL_BUTTON_TEXT}")'):
+    # fallback: ดับเบิลคลิกแถวที่ index ในตาราง/กริด
+    for rowsel in ("table tbody tr", ".mendixDataGrid_tableRow", "table tr"):
         try:
-            loc = page.locator(sel)
-            if loc.count() > 0:
-                human_move_to(page, loc.first)
-                loc.first.click()
+            rows = page.locator(rowsel)
+            if rows.count() > index:
+                rows.nth(index).dblclick()
                 return True
         except Exception:
             pass
-    try:
-        page.locator("table tbody tr").nth(index).dblclick()
-        return True
-    except Exception:
-        return False
+    return False
 
 
 def _ssl_read_detail(page):
     """อ่าน ข้อหา(เต็ม) + หมายเลขคดี จากหน้ารายละเอียดคดีของ ssl (Mendix)
-    หมายเหตุ: ค่าใน Mendix อยู่ที่ .value ของ input/textarea (ไม่อยู่ใน innerText)"""
+    ใช้ field ตาม name โดยตรง: DisplayCharge (textarea) / CaseNo (input) แล้ว fallback ถ้าไม่พบ"""
     return page.evaluate(
         r"""() => {
           const clean = s => (s||'').replace(/^\s*\d+\)\s*/,'').trim();
-          // อ่านค่าจาก input/textarea ทั้งหมด (Mendix เก็บค่าไว้ที่ .value)
-          const vals = Array.from(document.querySelectorAll('input, textarea'))
-            .map(el => (el.value || '').trim()).filter(Boolean);
-          // ข้อหา = textarea ที่ยาวสุด (กล่องข้อหาเป็น textarea หลายบรรทัด)
-          const areas = Array.from(document.querySelectorAll('textarea'))
-            .map(a => (a.value || a.textContent || '').trim()).filter(Boolean);
-          let charge = areas.length ? areas.sort((a,b)=>b.length-a.length)[0] : '';
+          const val = sel => { const el = document.querySelector(sel); return el ? (el.value||'').trim() : ''; };
+          let charge = val('textarea[name="CrimeCase.CrimeCase/DisplayCharge"]');
+          let caseNo = val('input[name="CrimeCase.CrimeCase/CaseNo"]');
+          // fallback ข้อหา: textarea ที่ยาวสุด
           if (!charge) {
-            const longs = vals.filter(v => v.length > 15).sort((a,b)=>b.length-a.length);
-            if (longs.length) charge = longs[0];
+            const areas = Array.from(document.querySelectorAll('textarea'))
+              .map(a => (a.value||'').trim()).filter(Boolean);
+            if (areas.length) charge = areas.sort((a,b)=>b.length-a.length)[0];
           }
-          // หมายเลขคดี = ค่ารูปแบบ NNNN/YYYY (จาก input values ก่อน แล้วค่อย innerText)
-          let caseNo = '';
-          for (const v of vals) { const mm = v.match(/^\s*(\d{1,6}\/\d{4})\s*$/); if (mm) { caseNo = mm[1]; break; } }
+          // fallback เลขคดี: ค่า input รูปแบบ NNNN/YYYY
           if (!caseNo) {
-            const t = document.body.innerText || '';
-            let m = t.match(/หมายเลขคดี\s*:?\s*(\d{1,6}\/\d{4})/) || t.match(/\b(\d{1,6}\/\d{4})\b/);
-            if (m) caseNo = m[1];
+            const vals = Array.from(document.querySelectorAll('input')).map(i => (i.value||'').trim());
+            for (const v of vals) { const m = v.match(/^\s*(\d{1,6}\/\d{4})\s*$/); if (m) { caseNo = m[1]; break; } }
           }
           return { charge: clean(charge), caseNo: caseNo };
         }"""
@@ -1156,16 +1184,27 @@ def _ssl_read_detail(page):
 
 
 def _ssl_close_detail(page):
-    """ปิดหน้ารายละเอียดกลับไปหน้าผลค้น"""
-    for sel in (f'button:has-text("{SSL_DETAIL_CLOSE_TEXT}")',
-                f'a:has-text("{SSL_DETAIL_CLOSE_TEXT}")'):
-        try:
-            loc = page.locator(sel)
-            if loc.count() > 0:
-                loc.last.click()
-                return True
-        except Exception:
-            pass
+    """ปิดหน้ารายละเอียดกลับไปหน้าผลค้น (ปุ่ม Mendix caption 'ปิด' — เอาอันล่าสุด)"""
+    try:
+        caps = page.locator('span.mendix_Button_caption', has_text=SSL_DETAIL_CLOSE_TEXT)
+        if caps.count() > 0:
+            caps.last.click()
+            return True
+    except Exception:
+        pass
+    ok = page.evaluate(
+        r"""(txt) => {
+          const caps = Array.from(document.querySelectorAll(
+            '.mendix_Button_caption, .dijitButtonText, button, a'));
+          const c = caps.reverse().find(e => ((e.textContent||'').trim()) === txt);
+          if (!c) return false;
+          (c.closest('.dijitButton, [role=button], button') || c).click();
+          return true;
+        }""",
+        SSL_DETAIL_CLOSE_TEXT,
+    )
+    if ok:
+        return True
     try:
         page.keyboard.press("Escape")
         return True
@@ -1194,7 +1233,7 @@ def search_one_id_ssl(page, national_id, name="", surname="", use_name=False,
     อ่านข้อหาเต็มจากหน้ารายละเอียด + ปีจากหมายเลขคดี · เก็บเฉพาะสถานะ 'ผู้ต้องหา'
     คืน list[case dict] แบบเดียวกับ search_one_id · [] ไม่พบ · None ถูกสั่งหยุด
 
-    ⚠ selector อิงหน้าจอจริง — ควรตรวจ/ปรับกับ DOM จริงของ ssl.crimespolice.com
+    selector อิงจาก DOM จริงของ ssl (Mendix name/attr) — ปรับได้ที่ค่าคงที่ SSL_* ด้านบน
     """
     P = pause or (lambda d: True)
     N = note or (lambda m: None)
@@ -1235,9 +1274,9 @@ def search_one_id_ssl(page, national_id, name="", surname="", use_name=False,
         return None
     clicked = _ssl_click_search(page)
     N("กดปุ่มค้นหา: " + ("สำเร็จ ✓" if clicked else "ไม่พบปุ่ม/กดไม่ได้ ✗"))
-    # ป๊อบอัพระบุเหตุผล (ถ้ามีเหมือน bdasearch) — best-effort, timeout สั้น
+    # เผื่อมีป๊อบอัพระบุเหตุผลเหมือน bdasearch — best-effort, timeout สั้น (ปกติ ssl ไม่มี)
     try:
-        confirm_search_reason(page, note=N, timeout=3000)
+        confirm_search_reason(page, note=N, timeout=2000)
     except Exception:
         pass
     try:
@@ -1275,7 +1314,11 @@ def search_one_id_ssl(page, national_id, name="", surname="", use_name=False,
         if P(f"เปิดรายละเอียดคดีลำดับ {idx+1} เพื่ออ่านข้อหาเต็ม") is False:
             return None
         if _ssl_open_detail(page, idx, note=N):
-            sleep_range(0.5, 1.1)
+            try:
+                page.wait_for_selector(SSL_CHARGE_SELECTOR, timeout=8000)  # รอกล่องข้อหาโหลด
+            except PWTimeout:
+                pass
+            sleep_range(0.3, 0.7)
             try:
                 data = _ssl_read_detail(page)
                 if data.get("charge"):

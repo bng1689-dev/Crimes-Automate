@@ -17,6 +17,9 @@ class _FakePage:
     def wait_for_load_state(self, *a, **k):
         pass
 
+    def wait_for_selector(self, *a, **k):
+        pass
+
 
 def _patch_ssl(monkeypatch, rows, details):
     """แทนที่ helper ที่แตะเบราว์เซอร์ทั้งหมด เหลือแต่ตรรกะการวนอ่าน/คัด/แปลงผล"""
