@@ -36,6 +36,7 @@ def _patch_ssl(monkeypatch, rows, details):
     _it = iter(details)
     monkeypatch.setattr(engine, "_ssl_read_detail", lambda p: next(_it, {}))
     monkeypatch.setattr(engine, "_ssl_close_detail", lambda p: True)
+    monkeypatch.setattr(engine, "_ssl_go_to_next_page", lambda p: False)   # เทสต์เดิม = หน้าเดียว
 
 
 def test_ssl_keeps_suspect_reads_full_charge_and_year(monkeypatch):
@@ -98,3 +99,57 @@ def test_row_name_parts_splits_name_and_surname():
     assert mgr._row_name_parts(ws, 2, {"name_col": "B", "surname_col": "C"}) == ("สมัคร", "สุภาพันธ์")
     assert mgr._row_name_parts(ws, 2, {}) == ("", "")            # ไม่มีคอลัมน์
     assert mgr._row_name_hint(ws, 2, {"name_col": "B", "surname_col": "C"}) == "สมัคร สุภาพันธ์"
+
+
+def _patch_ssl_paged(monkeypatch, pages, details, nexts):
+    """เหมือน _patch_ssl แต่ป้อนผลหลายหน้า (iterator) + ควบคุมการไปหน้าถัดไป"""
+    _pg = iter(pages)
+    _dt = iter(details)
+    _nx = iter(nexts)
+    monkeypatch.setattr(engine, "sleep_range", lambda *a, **k: None)
+    monkeypatch.setattr(engine, "_ssl_find_id_input", lambda p: "#id")
+    monkeypatch.setattr(engine, "_ssl_clear_form", lambda p: None)
+    monkeypatch.setattr(engine, "_ssl_fill_first", lambda *a, **k: True)
+    monkeypatch.setattr(engine, "_ssl_ensure_criminal_source", lambda *a, **k: None)
+    monkeypatch.setattr(engine, "_ssl_click_search", lambda p: True)
+    monkeypatch.setattr(engine, "confirm_search_reason", lambda *a, **k: True)
+    monkeypatch.setattr(engine, "wait_for_results", lambda *a, **k: None)
+    monkeypatch.setattr(engine, "_ssl_read_rows", lambda p: next(_pg, []))
+    monkeypatch.setattr(engine, "_ssl_open_detail", lambda *a, **k: True)
+    monkeypatch.setattr(engine, "_ssl_read_detail", lambda p: next(_dt, {}))
+    monkeypatch.setattr(engine, "_ssl_close_detail", lambda p: True)
+    monkeypatch.setattr(engine, "_ssl_go_to_next_page", lambda p: next(_nx, False))
+
+
+def test_ssl_paginates_across_pages(monkeypatch):
+    page1 = [{"id": "111", "personStatus": "ผู้ต้องหา", "caseNo": "1/2560", "charge": "a"}]
+    page2 = [{"id": "222", "personStatus": "ผู้ต้องหา", "caseNo": "2/2561", "charge": "b"}]
+    details = [{"charge": "คดีหน้าหนึ่ง", "caseNo": "1/2560"},
+               {"charge": "คดีหน้าสอง", "caseNo": "2/2561"}]
+    _patch_ssl_paged(monkeypatch, [page1, page2], details, [True, False])  # ไปหน้า 2 แล้วจบ
+
+    kept = [c for c in engine.search_one_id_ssl(_FakePage(), "111") if not c["skip"]]
+    assert len(kept) == 2                                  # เก็บคดีจากทั้ง 2 หน้า
+    assert kept[0]["year"] == "2560" and kept[1]["year"] == "2561"
+    assert kept[0]["charge"] == "คดีหน้าหนึ่ง" and kept[1]["charge"] == "คดีหน้าสอง"
+
+
+def test_ssl_pagination_stops_on_duplicate_page(monkeypatch):
+    # 'ไปหน้าถัดไป' คืน True เสมอ แต่ตารางคืนหน้าเดิมซ้ำ → ต้องหยุดด้วย signature-ซ้ำ (ไม่วนไม่รู้จบ)
+    same = {"id": "111", "personStatus": "ผู้ต้องหา", "caseNo": "1/2560", "charge": "a"}
+    monkeypatch.setattr(engine, "sleep_range", lambda *a, **k: None)
+    monkeypatch.setattr(engine, "_ssl_find_id_input", lambda p: "#id")
+    monkeypatch.setattr(engine, "_ssl_clear_form", lambda p: None)
+    monkeypatch.setattr(engine, "_ssl_fill_first", lambda *a, **k: True)
+    monkeypatch.setattr(engine, "_ssl_ensure_criminal_source", lambda *a, **k: None)
+    monkeypatch.setattr(engine, "_ssl_click_search", lambda p: True)
+    monkeypatch.setattr(engine, "confirm_search_reason", lambda *a, **k: True)
+    monkeypatch.setattr(engine, "wait_for_results", lambda *a, **k: None)
+    monkeypatch.setattr(engine, "_ssl_read_rows", lambda p: [dict(same)])   # หน้าเดิมซ้ำทุกครั้ง
+    monkeypatch.setattr(engine, "_ssl_open_detail", lambda *a, **k: True)
+    monkeypatch.setattr(engine, "_ssl_read_detail", lambda p: {"charge": "x", "caseNo": "1/2560"})
+    monkeypatch.setattr(engine, "_ssl_close_detail", lambda p: True)
+    monkeypatch.setattr(engine, "_ssl_go_to_next_page", lambda p: True)     # อ้างว่ามีหน้าถัดไปเสมอ
+
+    kept = [c for c in engine.search_one_id_ssl(_FakePage(), "111") if not c["skip"]]
+    assert len(kept) == 1                                  # ประมวลผลหน้าแรกครั้งเดียวแล้วหยุด

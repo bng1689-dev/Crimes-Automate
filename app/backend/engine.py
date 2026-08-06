@@ -1225,6 +1225,51 @@ def _ssl_clear_form(page):
                 pass
 
 
+# ตัวแบ่งหน้า (pager) ของ Mendix data grid — ⚠ DOM ยังไม่ยืนยัน ใช้ 'X to Y of Z' เป็นตัวกันหลัก
+SSL_PAGER_SCOPE = '.mendixDataGrid_paging, .mendixDataGrid_footer, .mx-grid-controlbar, [class*="paging"]'
+
+
+def _ssl_go_to_next_page(page):
+    """ไปหน้าถัดไปของตารางผล ssl (Mendix data grid) — คืน True ถ้าเลื่อนหน้าได้, False ถ้าหน้าสุดท้าย/ไม่มี pager
+
+    ชั้นหลัก (เชื่อถือได้สุด): อ่านข้อความ 'X to Y of Z' — ถ้า Y>=Z แปลว่าหน้าสุดท้าย → False
+    ชั้นสอง (best-effort): คลิกปุ่ม 'ถัดไป' ในกล่อง pager (คลาส/ข้อความ/title) เช็ค disabled ก่อนคลิก
+    ⚠ DOM ของ pager ยังไม่ยืนยันกับเว็บจริง — มีชั้น 'X to Y of Z' + กันลูป (signature ซ้ำ) ที่ผู้เรียกคุมอีกชั้น
+    """
+    try:
+        return bool(page.evaluate(
+            r"""(scopeSel) => {
+              // 1) 'X to Y of Z' — ถ้า Y>=Z แปลว่าหน้าสุดท้าย
+              const txt = document.body.innerText || '';
+              const m = txt.match(/(\d+)\s*(?:to|-|ถึง)\s*(\d+)\s*of\s*(\d+)/i);
+              if (m) { const y = +m[2], z = +m[3]; if (y && z && y >= z) return false; }
+              // 2) หาปุ่ม 'ถัดไป' ในกล่อง pager
+              const scopes = document.querySelectorAll(scopeSel);
+              const cand = [];
+              (scopes.length ? scopes : [document]).forEach(s =>
+                s.querySelectorAll('a, button, [role=button], span, div, li').forEach(e => cand.push(e)));
+              const next = cand.find(e => {
+                const cls = ((e.className || '') + '').toLowerCase();
+                const t = (e.textContent || '').trim();
+                const ti = ((e.getAttribute && (e.getAttribute('title') || e.getAttribute('aria-label'))) || '') + '';
+                return cls.includes('pagingnext') || cls.includes('next')
+                       || t === '›' || t === '>' || t === '»'
+                       || ti.includes('ถัดไป') || ti.toLowerCase().includes('next');
+              });
+              if (!next) return false;
+              const cls = ((next.className || '') + '').toLowerCase();
+              const disabled = cls.includes('disabled') || next.getAttribute('disabled') != null
+                               || next.getAttribute('aria-disabled') === 'true';
+              if (disabled) return false;
+              (next.closest('a, button, [role=button], li') || next).click();
+              return true;
+            }""",
+            SSL_PAGER_SCOPE,
+        ))
+    except Exception:
+        return False
+
+
 def search_one_id_ssl(page, national_id, name="", surname="", use_name=False,
                       pause=None, note=None):
     """ช่องทางสำรอง (อัตโนมัติ) — ค้นบน ssl.crimespolice.com
@@ -1289,55 +1334,79 @@ def search_one_id_ssl(page, national_id, name="", surname="", use_name=False,
     wait_for_results(page)
     sleep_range(0.4, 0.9)
 
-    rows = _ssl_read_rows(page)
-    N(f"พบผลในตาราง {len(rows)} แถว")
-    if not rows:
-        return []
-
+    # วนอ่านผลทุกหน้า (mirror search_one_id) — กันลูปไม่รู้จบด้วย MAX_PAGES + signature ซ้ำ
     cases = []
-    for idx, row in enumerate(rows):
-        person = row.get("personStatus", "") or ""
-        entry = {"returned_id": row.get("id", ""), "table_id": row.get("id", ""),
-                 "status": person}
-        # เก็บเฉพาะสถานะ 'ผู้ต้องหา'
-        if person and "ผู้ต้องหา" not in person:
-            entry["skip"] = True
-            N(f"แถว {idx+1}: สถานะ '{person}' ไม่ใช่ผู้ต้องหา → ข้าม")
+    page_no = 0
+    prev_sig = None
+    MAX_PAGES = 20
+    while True:
+        rows = _ssl_read_rows(page)
+        # กันลูป: ถ้าหน้าถัดไปได้ข้อมูลชุดเดิม (ปุ่ม next ไม่เลื่อนจริง) → หยุด
+        sig = "|".join(f"{r.get('id','')}:{r.get('caseNo','')}" for r in rows[:3])
+        if page_no > 0 and sig == prev_sig:
+            N("หน้าถัดไปได้ข้อมูลซ้ำหน้าเดิม → หยุด (กันลูป)")
+            break
+        prev_sig = sig
+        if not rows:
+            break
+        page_no += 1
+        N(f"หน้า {page_no}: พบ {len(rows)} แถว")
+
+        for idx, row in enumerate(rows):
+            person = row.get("personStatus", "") or ""
+            entry = {"returned_id": row.get("id", ""), "table_id": row.get("id", ""),
+                     "status": person}
+            # เก็บเฉพาะสถานะ 'ผู้ต้องหา'
+            if person and "ผู้ต้องหา" not in person:
+                entry["skip"] = True
+                N(f"หน้า {page_no} แถว {idx+1}: สถานะ '{person}' ไม่ใช่ผู้ต้องหา → ข้าม")
+                cases.append(entry)
+                continue
+
+            year = extract_year(row.get("caseNo", ""))
+            charge = (row.get("charge", "") or "").strip()   # ข้อหาย่อจากตาราง (fallback)
+            case_no = row.get("caseNo", "")
+
+            # เปิดรายละเอียดเพื่อดึงข้อหาเต็ม (ตารางแสดงข้อหาแบบย่อ)
+            if P(f"เปิดรายละเอียดคดีลำดับ {idx+1} (หน้า {page_no}) เพื่ออ่านข้อหาเต็ม") is False:
+                return None
+            if _ssl_open_detail(page, idx, note=N):
+                try:
+                    page.wait_for_selector(SSL_CHARGE_SELECTOR, timeout=8000)  # รอกล่องข้อหาโหลด
+                except PWTimeout:
+                    pass
+                sleep_range(0.3, 0.7)
+                try:
+                    data = _ssl_read_detail(page)
+                    if data.get("charge"):
+                        charge = data["charge"]
+                    if not year and data.get("caseNo"):
+                        year = extract_year(data["caseNo"])
+                    if not case_no and data.get("caseNo"):
+                        case_no = data["caseNo"]
+                except Exception:
+                    pass
+                _ssl_close_detail(page)
+                sleep_range(0.3, 0.8)
+
+            entry["skip"] = False
+            entry["charge"] = _clean_charge(charge)
+            entry["year"] = year
+            entry["case_no"] = case_no
+            N(f"หน้า {page_no} แถว {idx+1}: {entry['charge'] or '(ไม่ระบุข้อหา)'} ปี {year or '-'} → บันทึก")
             cases.append(entry)
-            continue
 
-        year = extract_year(row.get("caseNo", ""))
-        charge = (row.get("charge", "") or "").strip()   # ข้อหาย่อจากตาราง (fallback)
-        case_no = row.get("caseNo", "")
-
-        # เปิดรายละเอียดเพื่อดึงข้อหาเต็ม (ตารางแสดงข้อหาแบบย่อ)
-        if P(f"เปิดรายละเอียดคดีลำดับ {idx+1} เพื่ออ่านข้อหาเต็ม") is False:
-            return None
-        if _ssl_open_detail(page, idx, note=N):
-            try:
-                page.wait_for_selector(SSL_CHARGE_SELECTOR, timeout=8000)  # รอกล่องข้อหาโหลด
-            except PWTimeout:
-                pass
-            sleep_range(0.3, 0.7)
-            try:
-                data = _ssl_read_detail(page)
-                if data.get("charge"):
-                    charge = data["charge"]
-                if not year and data.get("caseNo"):
-                    year = extract_year(data["caseNo"])
-                if not case_no and data.get("caseNo"):
-                    case_no = data["caseNo"]
-            except Exception:
-                pass
-            _ssl_close_detail(page)
-            sleep_range(0.3, 0.8)
-
-        entry["skip"] = False
-        entry["charge"] = _clean_charge(charge)
-        entry["year"] = year
-        entry["case_no"] = case_no
-        N(f"แถว {idx+1}: {entry['charge'] or '(ไม่ระบุข้อหา)'} ปี {year or '-'} (ผู้ต้องหา) → บันทึก")
-        cases.append(entry)
+        # ไปหน้าถัดไป (ถ้ามี) — จำกัดจำนวนหน้ากันลูป
+        if page_no >= MAX_PAGES:
+            N(f"ถึงขีดจำกัด {MAX_PAGES} หน้า — หยุด")
+            break
+        if not _ssl_go_to_next_page(page):
+            break
+        sleep_range(0.5, 1.0)
+        try:
+            page.wait_for_load_state("networkidle", timeout=10000)
+        except PWTimeout:
+            pass
 
     return cases
 
