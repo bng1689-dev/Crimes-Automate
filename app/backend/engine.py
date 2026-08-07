@@ -1501,6 +1501,20 @@ def _pick_name_cols(header_vals):
             get_column_letter(surname_col) if surname_col else None)
 
 
+def pick_name_cols_by_letter(headers):
+    """หาคอลัมน์ชื่อ/นามสกุลจาก headers ที่ key เป็นตัวอักษรคอลัมน์ (เช่นผลจาก read_header_signature)
+    คืน (name_letter|None, surname_letter|None) — ใช้ได้แม้ตอนใช้รูปแบบไฟล์ที่จำไว้ (learned)
+    ที่ไม่ได้เรียก detect_columns"""
+    from openpyxl.utils import column_index_from_string
+    hv = {}
+    for letter, text in (headers or {}).items():
+        try:
+            hv[column_index_from_string(str(letter))] = text
+        except Exception:
+            pass
+    return _pick_name_cols(hv)
+
+
 def _mask_id(nid):
     """ปิดเลขบัตรสำหรับแสดงในบันทึก/สเต็ป (แสดง ~30% ปิด ~70%) — กันข้อมูลหลุดทางหน้าจอ"""
     d = _digits_only(nid)

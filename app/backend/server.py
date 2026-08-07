@@ -367,6 +367,14 @@ def api_upload():
     # คอลัมน์ชื่อ/นามสกุล (ไม่บังคับ) — ไว้เติมช่องค้นในโหมดกรอกมือ (ช่องทางสำรอง)
     name_col = manual_name_col or (detected.get("name_col") if detected else "") or ""
     surname_col = manual_surname_col or (detected.get("surname_col") if detected else "") or ""
+    # ตรวจจากหัวตารางเสมอ (รวมกรณี learned format ที่ไม่ได้เรียก detect_columns → detected เป็น None)
+    if (not name_col or not surname_col) and headers:
+        try:
+            n2, s2 = engine.pick_name_cols_by_letter(headers)
+            name_col = name_col or (n2 or "")
+            surname_col = surname_col or (s2 or "")
+        except Exception:
+            pass
     if name_col:
         job["name_col"] = name_col
     if surname_col:
@@ -488,11 +496,21 @@ def api_run_auto():
     return jsonify({"ok": True})
 
 
+def _manual_owner_ok():
+    """เฉพาะเจ้าของรอบกรอกมือปัจจุบัน + ต้องกำลังรอกรอกอยู่จริง จึงโต้ตอบได้
+    (manager เป็น singleton ทั้งเครื่อง — กันสมาชิกคนอื่นเขียนผลลงงานของเจ้าของรอบ)"""
+    return bool(manager.awaiting_manual
+                and manager.current_user_id
+                and session.get("user_id") == manager.current_user_id)
+
+
 @app.route("/api/run/manual", methods=["POST"])
 @login_required
 def api_run_manual():
     """ช่องทางสำรอง (กรอกมือ): บันทึกผลของแถวปัจจุบันตามที่ผู้ใช้กรอก
     body = {"cases": [{"charge": str, "year": str?, "case_no": str?}, ...]}"""
+    if not _manual_owner_ok():
+        return jsonify({"error": "ไม่มีสิทธิ์ หรือไม่มีรายการที่กำลังรอกรอก"}), 403
     manager.submit_manual(request.json or {})
     return jsonify({"ok": True})
 
@@ -501,6 +519,8 @@ def api_run_manual():
 @login_required
 def api_run_manual_notfound():
     """ช่องทางสำรอง: ทำเครื่องหมาย 'ไม่พบคดี' ให้แถวปัจจุบัน"""
+    if not _manual_owner_ok():
+        return jsonify({"error": "ไม่มีสิทธิ์ หรือไม่มีรายการที่กำลังรอกรอก"}), 403
     manager.manual_notfound()
     return jsonify({"ok": True})
 
@@ -509,6 +529,8 @@ def api_run_manual_notfound():
 @login_required
 def api_run_manual_skip():
     """ช่องทางสำรอง: ข้ามแถวปัจจุบัน (ไม่เขียนผล)"""
+    if not _manual_owner_ok():
+        return jsonify({"error": "ไม่มีสิทธิ์ หรือไม่มีรายการที่กำลังรอกรอก"}), 403
     manager.manual_skip()
     return jsonify({"ok": True})
 
@@ -565,7 +587,13 @@ def api_run_reset():
 @app.route("/api/status")
 @login_required
 def api_status():
-    return jsonify(manager.status())
+    st = manager.status()
+    # ปิดบังข้อมูลอ่อนไหวของรอบกรอกมือ ให้เห็นเฉพาะเจ้าของรอบ (manager เป็น singleton ทั้งเครื่อง)
+    if st.get("awaiting_manual") and session.get("user_id") != manager.current_user_id:
+        st["manual_national_id"] = db.mask_id(st.get("manual_national_id", ""))
+        st["manual_name"] = ""
+        st["manual_suggestion"] = ""
+    return jsonify(st)
 
 
 # ---------------- API: analytics ----------------

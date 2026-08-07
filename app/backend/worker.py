@@ -339,6 +339,10 @@ class RunManager:
             self.manual_name = ""
             self.manual_suggestion = ""
             self.current_step = ""
+        # กด Stop ระหว่างรอ: stop() ปลด _manual_event ทำให้ while ออกโดยไม่มีผลกรอก
+        # ต้องคืน None (ถูกสั่งหยุด) ไม่งั้นจะตกไป return [] แล้วเขียนแถวนี้เป็น 'ไม่พบคดี' ทั้งที่ไม่ได้ตรวจ
+        if self._stop:
+            return None
         res = self._manual_result or {}
         kind = res.get("kind")
         if kind == "notfound":
@@ -400,10 +404,15 @@ class RunManager:
                 page = None
                 if ctx is not None:
                     page = ctx.pages[0] if ctx.pages else ctx.new_page()
-                    try:
+                    if self.channel == "manual":
+                        try:
+                            page.goto(start_url)
+                        except Exception:
+                            pass   # โหมดกรอกมือไม่บังคับเปิดหน้าค้นได้สำเร็จ
+                    else:
+                        # auto/ssl: ปล่อยให้ error ของ goto (timeout/DNS) ปรากฏ → _run จับเป็น state=error
+                        # (ไม่กลืน มิฉะนั้นจะไปรอ login บนหน้าที่ไม่โหลด)
                         page.goto(start_url)
-                    except Exception:
-                        pass   # โหมดกรอกมือไม่บังคับเปิดหน้าค้นได้สำเร็จ
 
                 if self.channel == "manual":
                     # โหมดสำรอง: ไม่บังคับ login — จังหวะงานกำหนดโดยการกรอกผลแต่ละแถว
@@ -599,6 +608,7 @@ class RunManager:
         row = start_row
         since_save = 0
         found_since_save = 0
+        error_rows = []          # (row, msg, cell_b, cell_f, normalized) ของแถวที่ error — ไว้ลองซ้ำท้ายไฟล์
         while True:
             if self._stop:
                 break
@@ -630,67 +640,16 @@ class RunManager:
             if self._recorder is not None:
                 self._recorder.set_context(f"แถว {row} · เลขบัตร {db.mask_id(normalized)}")
 
-            try:
-                if self.channel == "manual":
-                    # ช่องทางสำรอง (กรอกมือ): รอผู้ใช้กรอกผลของแถวนี้เอง
-                    cases = self._manual_search_one(
-                        row, normalized, self._row_name_hint(ws, row, job))
-                elif self.channel == "ssl":
-                    # ช่องทางสำรอง (อัตโนมัติ): ยิงเว็บ ssl.crimespolice.com
-                    name, surname = self._row_name_parts(ws, row, job)
-                    cases = engine.search_one_id_ssl(
-                        page, normalized, name=name, surname=surname,
-                        use_name=self.ssl_use_name,
-                        pause=self._pause_step, note=self._step_note)
-                else:
-                    cases = engine.search_one_id(page, normalized,
-                                                 pause=self._pause_step, note=self._step_note)
-                if cases is MANUAL_SKIP:
-                    # ผู้ใช้เลือก 'ข้าม' แถวนี้ — ไม่เขียนอะไร ไปแถวถัดไป
-                    self._log(f"[{row}] {db.mask_id(normalized)} → ข้าม")
-                    row += 1
-                    continue
-                if cases is None:
-                    # ถูกสั่งหยุดกลางคัน (โหมดทีละขั้น / กรอกมือ)
-                    break
-                kept = [c for c in cases if not c.get("skip")]
-                any_diff = any(
-                    c.get("table_id") and re.sub(r"\D", "", c["table_id"]) not in ("", normalized)
-                    for c in cases
-                )
-                if any_diff:
-                    cell_b.fill = engine.RED
-
-                if kept:
-                    def fmt(i, c):
-                        charge = c.get("charge", "").strip() or "(ไม่ระบุข้อหา)"
-                        if no_year:
-                            return f"คดีที่{i+1} {charge}"
-                        return f"คดีที่{i+1} {charge} ปี{c.get('year','').strip()}"
-                    text = "/ ".join(fmt(i, c) for i, c in enumerate(kept))
-                    cell_f.value = text
-                    self.found += 1
-                    found_since_save += 1
-                    db.log_search(self.account, xlsx.name, row, normalized,
-                                  "found", len(kept), text, user_id=self.current_user_id)
-                    self._log(f"[{row}] {db.mask_id(normalized)} → พบ {len(kept)} คดี")
-                else:
-                    cell_f.value = " - "
-                    self.notfound += 1
-                    db.log_search(self.account, xlsx.name, row, normalized,
-                                  "notfound", 0, "-", user_id=self.current_user_id)
-                    self._log(f"[{row}] {db.mask_id(normalized)} → ไม่พบคดี")
-                self.processed += 1
-            except Exception as e:
-                msg = f"ERROR: {str(e)[:100]}"
-                cell_f.value = msg
-                self.errors += 1
-                db.log_search(self.account, xlsx.name, row, normalized, "error", 0, msg, user_id=self.current_user_id)
-                self._log(f"[{row}] {db.mask_id(normalized)} → {msg[:60]}")
-                # เก็บหลักฐาน (ภาพ+HTML) ไว้ตรวจว่าเว็บ CRIMES เปลี่ยน DOM หรือไม่
-                shot = engine.capture_diagnostics(page, f"row{row}")
-                if shot:
-                    self._log(f"    (บันทึกหน้าจอ/HTML ไว้ที่ {shot})")
+            outcome = self._process_one_row(page, ws, cell_b, cell_f, row, normalized, no_year, xlsx, job)
+            if outcome == "stop":       # ถูกสั่งหยุดกลางคัน (โหมดทีละขั้น / กรอกมือ)
+                break
+            if outcome == "skip":       # ผู้ใช้เลือก 'ข้าม' (กรอกมือ) — ไปแถวถัดไป
+                row += 1
+                continue
+            if outcome == "found":
+                found_since_save += 1
+            elif outcome == "error":
+                error_rows.append((row, self._last_row_error, cell_b, cell_f, normalized))
 
             since_save += 1
             if since_save >= 3:
@@ -701,6 +660,34 @@ class RunManager:
                 engine.sleep_range(1.0, 2.5)   # หน่วงเลียนมนุษย์ (เฉพาะช่องทางอัตโนมัติ)
             row += 1
 
+        # รอบ retry อัตโนมัติ — ลองซ้ำเฉพาะแถวที่ error 'ชั่วคราว' (retryable) หนึ่งรอบ
+        # (ข้าม permanent เช่น DOM เปลี่ยน · ข้ามช่องทางกรอกมือที่บล็อกรอผู้ใช้)
+        if error_rows and not self._stop and self.channel != "manual":
+            retry = [t for t in error_rows if engine.is_retryable_error(t[1])]
+            if retry:
+                self._log(f"— รอบ retry: ลองซ้ำ {len(retry)} แถวที่ error ชั่วคราว —")
+                fixed = 0
+                for (r, _msg, cb, cf, nid) in retry:
+                    if self._stop:
+                        break
+                    cf.value = None
+                    self.errors -= 1                 # ยกเลิกการนับ error รอบแรก
+                    engine.sleep_range(1.5, 3.0)     # หน่วงก่อนลองใหม่
+                    self.row = r
+                    oc = self._process_one_row(page, ws, cb, cf, r, nid, no_year, xlsx, job)
+                    if oc == "found":
+                        fixed += 1
+                        found_since_save += 1
+                    elif oc == "notfound":
+                        fixed += 1
+                    elif oc == "error":
+                        pass    # helper นับ errors กลับ + คง ERROR: แล้ว
+                    else:       # stop/skip กลางคัน → คืนสถานะ error เดิม
+                        self.errors += 1
+                        cf.value = _msg
+                        break
+                self._log(f"— รอบ retry เสร็จ: แก้ได้ {fixed}/{len(retry)} แถว —")
+
         if self._save_checked(wb, xlsx, found_since_save):
             found_since_save = 0
             self._log(f"บันทึก {xlsx.name} แล้ว")
@@ -708,6 +695,70 @@ class RunManager:
         # ค้นครบทุกแถวแล้ว (ไม่ได้ถูกสั่งหยุดกลางคัน) → เซฟผลอัตโนมัติไปที่ Downloads
         if not self._stop:
             self._save_to_downloads(xlsx)
+
+    def _process_one_row(self, page, ws, cell_b, cell_f, row, normalized, no_year, xlsx, job):
+        """ค้น 1 แถว + เขียนผล/นับ counter/log/diagnostics — ใช้ทั้งรอบหลักและรอบ retry
+        คืน outcome: 'found' | 'notfound' | 'error' | 'skip' | 'stop'
+        (กรณี 'error' เก็บข้อความไว้ที่ self._last_row_error ให้ผู้เรียกใช้ตัดสิน retry)"""
+        try:
+            if self.channel == "manual":
+                cases = self._manual_search_one(
+                    row, normalized, self._row_name_hint(ws, row, job))
+            elif self.channel == "ssl":
+                name, surname = self._row_name_parts(ws, row, job)
+                cases = engine.search_one_id_ssl(
+                    page, normalized, name=name, surname=surname,
+                    use_name=self.ssl_use_name,
+                    pause=self._pause_step, note=self._step_note)
+            else:
+                cases = engine.search_one_id(page, normalized,
+                                             pause=self._pause_step, note=self._step_note)
+            if cases is MANUAL_SKIP:
+                self._log(f"[{row}] {db.mask_id(normalized)} → ข้าม")
+                return "skip"
+            if cases is None:
+                return "stop"
+            kept = [c for c in cases if not c.get("skip")]
+            any_diff = any(
+                c.get("table_id") and re.sub(r"\D", "", c["table_id"]) not in ("", normalized)
+                for c in cases
+            )
+            if any_diff:
+                cell_b.fill = engine.RED
+
+            if kept:
+                def fmt(i, c):
+                    charge = c.get("charge", "").strip() or "(ไม่ระบุข้อหา)"
+                    if no_year:
+                        return f"คดีที่{i+1} {charge}"
+                    return f"คดีที่{i+1} {charge} ปี{c.get('year','').strip()}"
+                text = "/ ".join(fmt(i, c) for i, c in enumerate(kept))
+                cell_f.value = text
+                self.found += 1
+                db.log_search(self.account, xlsx.name, row, normalized,
+                              "found", len(kept), text, user_id=self.current_user_id)
+                self._log(f"[{row}] {db.mask_id(normalized)} → พบ {len(kept)} คดี")
+                self.processed += 1
+                return "found"
+            cell_f.value = " - "
+            self.notfound += 1
+            db.log_search(self.account, xlsx.name, row, normalized,
+                          "notfound", 0, "-", user_id=self.current_user_id)
+            self._log(f"[{row}] {db.mask_id(normalized)} → ไม่พบคดี")
+            self.processed += 1
+            return "notfound"
+        except Exception as e:
+            msg = f"ERROR: {str(e)[:100]}"
+            cell_f.value = msg
+            self.errors += 1
+            self._last_row_error = msg
+            db.log_search(self.account, xlsx.name, row, normalized, "error", 0, msg, user_id=self.current_user_id)
+            self._log(f"[{row}] {db.mask_id(normalized)} → {msg[:60]}")
+            # เก็บหลักฐาน (ภาพ+HTML) ไว้ตรวจว่าเว็บ CRIMES เปลี่ยน DOM หรือไม่
+            shot = engine.capture_diagnostics(page, f"row{row}")
+            if shot:
+                self._log(f"    (บันทึกหน้าจอ/HTML ไว้ที่ {shot})")
+            return "error"
 
 
 # singleton

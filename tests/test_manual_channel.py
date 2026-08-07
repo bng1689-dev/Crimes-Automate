@@ -161,3 +161,77 @@ def test_manual_stop_unblocks_wait(tmp_path, monkeypatch):
     mgr.stop()                       # ต้องปลดล็อกการรอกรอกมือ แล้ว thread จบ
     t.join(timeout=5)
     assert not t.is_alive()
+
+
+# ---------------- Part 0: ความปลอดภัย/ correctness ตามรีวิว PR #21 ----------------
+def test_manual_stop_returns_none_not_notfound():
+    """[P1] กด Stop ระหว่างรอกรอก → _manual_search_one ต้องคืน None (หยุด) ไม่ใช่ [] (ไม่พบคดี)"""
+    mgr = worker.RunManager()
+    mgr.reset()
+    mgr.channel = "manual"
+    out = {}
+
+    def run():
+        out["r"] = mgr._manual_search_one(2, "1103100652123", "")
+
+    t = threading.Thread(target=run, daemon=True)
+    t.start()
+    end = time.time() + 3
+    while time.time() < end and not mgr.awaiting_manual:
+        time.sleep(0.02)
+    assert mgr.awaiting_manual
+    mgr.stop()                       # stop() ปลด _manual_event โดยไม่ได้ตั้งผล
+    t.join(timeout=3)
+    assert out["r"] is None          # ต้องเป็น None ไม่ใช่ []
+
+
+def _client():
+    server.app.config["TESTING"] = True
+    return server.app.test_client()
+
+
+def test_manual_endpoints_require_run_owner():
+    """[P1] เฉพาะเจ้าของรอบ (current_user_id) + ต้องกำลังรอกรอก จึงเรียก endpoint กรอกมือได้"""
+    mgr = worker.manager
+    mgr.reset()
+    mgr.awaiting_manual = True
+    mgr.current_user_id = 1           # เจ้าของรอบ = user 1
+    c = _client()
+    # user 2 (ไม่ใช่เจ้าของ) → 403 ทั้ง 3 endpoint
+    with c.session_transaction() as s:
+        s["user_id"] = 2; s["role"] = "member"; s["username"] = "other"
+    assert c.post("/api/run/manual", json={"cases": []}).status_code == 403
+    assert c.post("/api/run/manual-notfound").status_code == 403
+    assert c.post("/api/run/manual-skip").status_code == 403
+    # เจ้าของ (user 1) ผ่าน
+    with c.session_transaction() as s:
+        s["user_id"] = 1; s["role"] = "member"; s["username"] = "owner"
+    assert c.post("/api/run/manual-skip").status_code == 200
+    # ไม่มีรอบรอกรอก (awaiting_manual=False) → แม้เจ้าของก็ 403
+    mgr.awaiting_manual = False
+    assert c.post("/api/run/manual-skip").status_code == 403
+    mgr.reset()
+
+
+def test_status_masks_manual_fields_for_non_owner():
+    """[P1] /api/status ปิดบัง manual_national_id/name/suggestion ให้ผู้ที่ไม่ใช่เจ้าของรอบ"""
+    mgr = worker.manager
+    mgr.reset()
+    mgr.awaiting_manual = True
+    mgr.current_user_id = 1
+    mgr.manual_national_id = "1103100652123"
+    mgr.manual_name = "สมัคร สุภาพันธ์"
+    mgr.manual_suggestion = "คดีที่1 ลักทรัพย์ ปี2560"
+    c = _client()
+    with c.session_transaction() as s:
+        s["user_id"] = 2; s["role"] = "member"; s["username"] = "other"
+    st = c.get("/api/status").get_json()
+    assert st["manual_national_id"] != "1103100652123" and "X" in st["manual_national_id"]
+    assert st["manual_name"] == "" and st["manual_suggestion"] == ""
+    # เจ้าของเห็นเต็ม
+    with c.session_transaction() as s:
+        s["user_id"] = 1
+    st2 = c.get("/api/status").get_json()
+    assert st2["manual_national_id"] == "1103100652123"
+    assert st2["manual_name"] == "สมัคร สุภาพันธ์"
+    mgr.reset()
