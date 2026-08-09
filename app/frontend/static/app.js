@@ -297,6 +297,40 @@ function onChannelChange(){
 }
 $("#cfgChannel") && ($("#cfgChannel").onchange = onChannelChange);
 
+/* ---------- 🛰️ recon: ดัก network เพื่อเก็บสเปก API (เครื่องมือผู้พัฒนา) ---------- */
+$("#btnReconStart") && ($("#btnReconStart").onclick = async ()=>{
+  if($("#btnReconStart").disabled) return;
+  const site = ($("#reconSite") && $("#reconSite").value) || "ssl";
+  $("#btnReconStart").disabled = true;
+  const r = await api("/api/recon/start",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({site})});
+  if(r && r.error){ alert(r.error); $("#btnReconStart").disabled = false; }
+  else if(r && r.ok===false){ alert(r.message||"เริ่มดัก network ไม่สำเร็จ"); $("#btnReconStart").disabled = false; }
+  // สำเร็จ → ปล่อยให้ poll/updateReconCard สลับปุ่มเป็น 'หยุด' เอง
+});
+$("#btnReconStop") && ($("#btnReconStop").onclick = async ()=>{
+  $("#btnReconStop").disabled = true;
+  await api("/api/recon/stop",{method:"POST"});
+  $("#btnReconStop").disabled = false;
+});
+$("#btnReconDownload") && ($("#btnReconDownload").onclick = ()=>{
+  location.href = "/api/recon/download-last";
+});
+function updateReconCard(s){
+  const start = $("#btnReconStart");
+  if(!start) return;
+  const stop = $("#btnReconStop"), dl = $("#btnReconDownload"), cnt = $("#reconCount");
+  const isRecon = s.state === "recon";
+  const busyOther = ["launching","awaiting_login","running"].includes(s.state);
+  start.classList.toggle("hidden", isRecon);
+  start.disabled = busyOther;                       // มีงานค้นปกติอยู่ → กันเริ่ม recon ชนกัน
+  stop.classList.toggle("hidden", !isRecon);
+  dl.classList.toggle("hidden", !s.last_recon);     // มีไฟล์ให้โหลดเมื่อดักเสร็จแล้ว
+  if(isRecon) cnt.textContent = `ดักได้ ${fmtNum(s.recon_captured||0)} รายการ`;
+  else if(s.last_recon) cnt.textContent = `ไฟล์ล่าสุด: ${s.last_recon} · ${fmtNum(s.recon_captured||0)} รายการ`;
+  else cnt.textContent = "";
+}
+
 /* ---------- run control ---------- */
 $("#btnConfirmLogin").onclick = ()=>api("/api/run/confirm-login",{method:"POST"});
 $("#btnStop").onclick = ()=>{ if(confirm("หยุดการทำงาน?")) api("/api/run/stop",{method:"POST"}); };
@@ -415,6 +449,7 @@ async function poll(){
     updateBanner(s);
     updateSaveAlert(s);
     updateManualPanel(s);
+    updateReconCard(s);
     if(["done","stopped","error"].includes(s.state) && lastState==="running"){
       loadDashboard();
       refreshQueueButtons();
@@ -452,14 +487,15 @@ function updateSaveAlert(s){
 }
 function updateBanner(s){
   const banner = $("#runBanner");
-  const busy = ["launching","awaiting_login","running"].includes(s.state);
+  const busy = ["launching","awaiting_login","running","recon"].includes(s.state);
   const visible = busy || s.browser_open || ["done","stopped","error"].includes(s.state);
   banner.classList.toggle("hidden", !visible);
   if(!visible){ return; }
-  const names = {launching:"กำลังเปิดเบราว์เซอร์",awaiting_login:"รอยืนยัน login",running:"กำลังค้นหา",done:"เสร็จสมบูรณ์",stopped:"หยุดแล้ว",error:"ผิดพลาด"};
+  const names = {launching:"กำลังเปิดเบราว์เซอร์",awaiting_login:"รอยืนยัน login",running:"กำลังค้นหา",recon:"🛰️ ดัก network (recon)",done:"เสร็จสมบูรณ์",stopped:"หยุดแล้ว",error:"ผิดพลาด"};
   const chLabel = s.channel==="manual" ? " · ✍️ กรอกมือ (สำรอง)"
                 : s.channel==="ssl" ? " · 🔀 เว็บสำรอง (ssl)" : "";
-  $("#rbState").textContent = (names[s.state]||s.state) + chLabel
+  $("#rbState").textContent = (names[s.state]||s.state)
+    + (s.state==="recon" ? ` · ดักได้ ${fmtNum(s.recon_captured||0)} รายการ` : chLabel)
     + (s.step_mode ? " · ทีละขั้น" : "")
     + (s.recording ? ` · 🔴 บันทึก ${s.recording_steps||0} สเต็ป` : "");
   // โหมดทีละขั้น: เน้นแสดงขั้นปัจจุบัน

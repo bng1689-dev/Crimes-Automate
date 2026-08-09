@@ -13,6 +13,7 @@ import zipfile
 from datetime import timedelta
 from functools import wraps
 from pathlib import Path
+from urllib.parse import urlparse
 
 from flask import Flask, jsonify, redirect, request, send_file, session
 from werkzeug.utils import secure_filename
@@ -582,6 +583,55 @@ def api_run_reset():
         if not ok:
             return jsonify({"error": msg}), 409
     return jsonify({"ok": True, "uploads_removed": removed})
+
+
+# ---------------- API: โหมด recon (ดัก network เพื่อเก็บสเปก API ของ CRIMES) ----------------
+# เว็บที่อนุญาตให้ดัก — ทั้งคู่อยู่โดเมน crimespolice.com (เว็บทางการของ CRIMES)
+_RECON_URLS = {"ssl": engine.SSL_SEARCH_URL, "bdasearch": engine.SEARCH_URL}
+
+
+def _recon_domain_ok(url):
+    """อนุญาตเฉพาะโดเมน crimespolice.com (กันเผลอสั่งเปิด/ดักโดเมนอื่น)"""
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except Exception:
+        return False
+    return host == "crimespolice.com" or host.endswith(".crimespolice.com")
+
+
+@app.route("/api/recon/start", methods=["POST"])
+@login_required
+def api_recon_start():
+    """เปิดเบราว์เซอร์ + ดัก XHR/Fetch ระหว่างผู้ใช้ล็อกอิน+ค้นเอง เพื่อเก็บสเปก API
+    body = {"site": "ssl"|"bdasearch"}"""
+    data = request.json or {}
+    site = (data.get("site") or "ssl").strip().lower()
+    url = _RECON_URLS.get(site)
+    if not url or not _recon_domain_ok(url):
+        return jsonify({"error": "เว็บไม่ถูกต้อง (รองรับเฉพาะ ssl / bdasearch)"}), 400
+    manager.current_user_id = session.get("user_id", 0)
+    account = (auth.load_config().get("account") or "").strip()
+    ok, msg = manager.start_recon(url, account)
+    return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+
+
+@app.route("/api/recon/stop", methods=["POST"])
+@login_required
+def api_recon_stop():
+    """หยุดดัก network — เขียนไฟล์ JSON + ปิดเบราว์เซอร์"""
+    manager.stop_recon()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/recon/download-last")
+@login_required
+def api_recon_download_last():
+    """ดาวน์โหลดไฟล์ recon ล่าสุด (ผู้เก็บดาวน์โหลดเองได้ — ไม่บังคับ Super Admin)"""
+    p = engine.recon_path(manager.last_recon)
+    if not p:
+        return jsonify({"error": "ยังไม่มีไฟล์ recon — เริ่มดัก network แล้วกดหยุดก่อน"}), 404
+    _audit("download_recon", f"name={manager.last_recon}")
+    return send_file(p, as_attachment=True, download_name=manager.last_recon)
 
 
 @app.route("/api/status")

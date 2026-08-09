@@ -348,6 +348,28 @@
           </div>
         </div>
       </div>
+
+      <!-- 🛰️ ดัก network (recon API) — เครื่องมือสำหรับผู้พัฒนา: เก็บสเปก endpoint JSON ของ CRIMES
+           เพื่อทำช่องทางค้นแบบ API (ทน DOM เปลี่ยน) — ไม่เกี่ยวกับการค้นปกติ -->
+      <div class="card">
+        <div class="card-h">🛰️ ดัก network (recon API — สำหรับผู้พัฒนา)</div>
+        <p class="muted" style="font-size:12.5px;margin:6px 0 12px;line-height:1.7">
+          เก็บสเปก API เบื้องหลังของเว็บ CRIMES เพื่อนำไปทำ<b>ช่องทางค้นแบบ API</b> (ทนเว็บเปลี่ยนหน้าตา) —
+          กด <b>เริ่มดัก</b> แล้ว<b>ล็อกอิน + ค้นเลขทดสอบ 1 ครั้ง</b>ในเบราว์เซอร์ที่เปิดขึ้น จากนั้นกด
+          <b>หยุด</b> แล้ว<b>ดาวน์โหลดไฟล์</b>ส่งให้ผู้พัฒนา · 🔒 cookie/token ถูกปิดบังอัตโนมัติในไฟล์
+        </p>
+        <div class="row-actions" style="align-items:center;flex-wrap:wrap;gap:8px">
+          <select id="reconSite" class="field-sm" style="width:auto">
+            <option value="ssl">เว็บสำรอง (ssl.crimespolice.com)</option>
+            <option value="bdasearch">เว็บหลัก (bdasearch)</option>
+          </select>
+          <button class="btn-primary" id="btnReconStart" style="width:auto;margin:0;padding:9px 16px">🛰️ เริ่มดัก network</button>
+          <button class="btn-danger hidden" id="btnReconStop" style="width:auto;margin:0;padding:9px 16px">■ หยุด + บันทึก</button>
+          <button class="btn-ghost hidden" id="btnReconDownload">⤓ ดาวน์โหลดไฟล์ recon</button>
+          <span id="reconCount" class="muted" style="font-size:12.5px"></span>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-h">บันทึกการทำงาน (สด)</div>
         <pre id="liveLog" class="log"></pre>

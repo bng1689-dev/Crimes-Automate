@@ -107,6 +107,9 @@ class RunManager:
         self.manual_suggestion = ""  # ผลเดิมที่เคยค้นพบ (จากประวัติ) ช่วยกรอก
         self._manual_event = threading.Event()
         self._manual_result = None
+        # ── โหมด recon: ดัก network (XHR/Fetch) เพื่อเก็บสเปก API ของ CRIMES ──
+        self.recon_captured = 0
+        self.last_recon = ""
         self._login_event = threading.Event()
         self._step_event = threading.Event()
         self._close_event = threading.Event()
@@ -147,11 +150,13 @@ class RunManager:
                 "recording": bool(self._recorder),
                 "recording_steps": (self._recorder.n if self._recorder else 0),
                 "last_recording": self.last_recording,
+                "recon_captured": self.recon_captured,
+                "last_recon": self.last_recon,
                 "log": self.log_lines[-200:],
             }
 
     def is_busy(self):
-        return self.state in ("launching", "awaiting_login", "running")
+        return self.state in ("launching", "awaiting_login", "running", "recon")
 
     def start(self, jobs, account="", speed=None, step_mode=False, record=None,
               channel="auto", ssl_use_name=False):
@@ -232,6 +237,28 @@ class RunManager:
         """ข้ามแถวปัจจุบัน (ไม่เขียนผล)"""
         self._manual_result = {"kind": "skip"}
         self._manual_event.set()
+
+    # ---------- โหมด recon: ดัก network เพื่อเก็บสเปก API ----------
+    def start_recon(self, url, account=""):
+        """เปิดเบราว์เซอร์ไปที่ url แล้วดัก XHR/Fetch (ผู้ใช้ล็อกอิน+ค้นเอง) → ได้ไฟล์ JSON สเปก API"""
+        if self.is_busy():
+            return False, "มีงานกำลังทำงานอยู่"
+        self._close_event.set()
+        old = self.thread
+        if old and old.is_alive():
+            old.join(timeout=12)
+        self.reset()
+        self.account = account
+        self.state = "launching"
+        self.message = "กำลังเปิดเบราว์เซอร์เพื่อดัก network..."
+        self.thread = threading.Thread(target=self._run_recon, args=(url,), daemon=True)
+        self.thread.start()
+        return True, "เริ่มดัก network แล้ว"
+
+    def stop_recon(self):
+        """หยุด+ปิดเซสชัน recon (เขียนไฟล์ + ปิดเบราว์เซอร์)"""
+        self._stop = True
+        self._close_event.set()
 
     # ---------- internal ----------
     def _log(self, line):
@@ -506,6 +533,121 @@ class RunManager:
                 else:
                     # โหมดกรอกมือแบบไม่มีเบราว์เซอร์ — จบรอบได้เลย
                     self.browser_open = False
+        except Exception as e:
+            self.state = "error"
+            self.message = f"ผิดพลาด: {e}"
+            self.browser_open = False
+            self._log(self.message)
+
+    # ---------- โหมด recon: ดัก network (XHR/Fetch) เพื่อเก็บสเปก API ----------
+    # header ที่มีความลับของเซสชัน — ปิดบังก่อนเขียนไฟล์เสมอ (กัน cookie/token หลุดในไฟล์ที่ส่งต่อผู้พัฒนา)
+    _RECON_REDACT = ("cookie", "set-cookie", "authorization",
+                     "x-csrf-token", "x-xsrf-token", "x-csrftoken")
+
+    @staticmethod
+    def _redact_headers(headers, redact):
+        """คืน dict header ที่ปิดบังค่าของ header ชื่อใน `redact` เป็น '***' (เทียบชื่อแบบ case-insensitive)"""
+        out = {}
+        for k, v in (headers or {}).items():
+            out[k] = "***" if str(k).lower() in redact else v
+        return out
+
+    def _run_recon(self, url):
+        """เปิดเบราว์เซอร์ไปที่ url แล้วดัก XHR/Fetch ระหว่างผู้ใช้ล็อกอิน+ค้นเอง 1 ครั้ง
+        เก็บ url/method/payload/response ของ endpoint จริง (ปิดบัง token) ลงไฟล์ JSON
+        เพื่อนำสเปกไปทำช่องทาง API (Part B) — ไม่เกี่ยวกับการค้นปกติ"""
+        close_event = self._close_event   # จับ event ของรอบนี้ไว้ (กันถูก reset ทับ)
+        close_event.clear()
+        LIMIT = 400          # กันไฟล์บวมถ้าเว็บยิง XHR ถี่ (login+ค้น 1 ครั้งปกติ < 400)
+        BODY_CAP = 20000     # ตัดเนื้อหา ~20KB/ชิ้น พอเห็นโครง JSON ผลลัพธ์
+        entries = []
+
+        def _on_response(resp):
+            # handler ห้าม raise เด็ดขาด — ถ้าโยน exception จะทำให้ event dispatch ของ Playwright พัง
+            try:
+                if self._stop or len(entries) >= LIMIT:
+                    return
+                req = resp.request
+                if req.resource_type not in ("xhr", "fetch"):
+                    return
+                try:
+                    post = req.post_data
+                except Exception:
+                    post = None
+                if post and len(post) > BODY_CAP:
+                    post = post[:BODY_CAP] + "…(ตัด)"
+                try:
+                    body = resp.text()
+                    if body and len(body) > BODY_CAP:
+                        body = body[:BODY_CAP] + "…(ตัด)"
+                except Exception:
+                    body = None   # อ่านไม่ได้ (cache/opaque/redirect) — เก็บ metadata อย่างเดียวก็ยังระบุ endpoint ได้
+                entries.append({
+                    "url": req.url,
+                    "method": req.method,
+                    "resource_type": req.resource_type,
+                    "post_data": post,
+                    "status": resp.status,
+                    "req_headers": self._redact_headers(req.headers, self._RECON_REDACT),
+                    "resp_headers": self._redact_headers(resp.headers, self._RECON_REDACT),
+                    "body": body,
+                })
+                self.recon_captured = len(entries)
+            except Exception:
+                pass
+
+        try:
+            with sync_playwright() as p:
+                try:
+                    ctx = self._launch_with_retry(p)
+                except Exception as e:
+                    self.state = "error"
+                    self.browser_open = False
+                    if _is_profile_locked(e):
+                        self.message = ("เปิดเบราว์เซอร์ไม่ได้ — มีหน้าต่าง Chrome ของระบบเปิดค้างอยู่ "
+                                        "(โปรไฟล์กำลังถูกใช้งาน) โปรดปิดหน้าต่าง Chrome เดิมของระบบให้หมด "
+                                        "แล้วเริ่มดัก network ใหม่")
+                    else:
+                        self.message = f"เปิดเบราว์เซอร์ไม่ได้: {str(e)[:200]}"
+                    self._log(self.message)
+                    return
+
+                page = ctx.pages[0] if ctx.pages else ctx.new_page()
+                page.on("response", _on_response)
+                try:
+                    page.goto(url)
+                except Exception:
+                    pass   # best-effort — ผู้ใช้จะล็อกอิน/นำทางเองต่อ ไม่บังคับ goto สำเร็จ
+
+                self.state = "recon"
+                self.browser_open = True
+                self.message = ("กำลังดัก network — ล็อกอินแล้วค้นเลขทดสอบ 1 ครั้งในเบราว์เซอร์ "
+                                "จากนั้นกด 'หยุด + ดาวน์โหลด'")
+                self._log("🛰️ เริ่มดัก network (XHR/Fetch) — ล็อกอิน+ค้น 1 ครั้งในเบราว์เซอร์ แล้วกดหยุด "
+                          "· cookie/token จะถูกปิดบังอัตโนมัติในไฟล์")
+
+                # pump event loop — event 'response' ถูก dispatch ตอน wait_for_timeout (จำเป็นกับ sync API)
+                while not self._stop and not close_event.is_set():
+                    try:
+                        page.wait_for_timeout(500)
+                    except Exception:
+                        break   # ผู้ใช้ปิดหน้าต่าง/เบราว์เซอร์เอง → ออกไปเซฟที่เก็บได้
+
+                try:
+                    path = engine.save_recon(entries, self.account)
+                    self.last_recon = path.name
+                    self._log(f"🛰️ ดัก network เสร็จ: {len(entries)} รายการ → {path.name} "
+                              "— กด 'ดาวน์โหลดไฟล์ recon' แล้วส่งให้ผู้พัฒนา")
+                except Exception as e:
+                    self._log(f"⚠ บันทึกไฟล์ recon ไม่สำเร็จ: {str(e)[:160]}")
+
+                self.state = "stopped"
+                self.message = f"ดัก network เสร็จ — เก็บ {len(entries)} รายการ"
+                self.browser_open = False
+                try:
+                    ctx.close()
+                except Exception:
+                    pass
         except Exception as e:
             self.state = "error"
             self.message = f"ผิดพลาด: {e}"

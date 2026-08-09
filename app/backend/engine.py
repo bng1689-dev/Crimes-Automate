@@ -817,6 +817,45 @@ def recording_path(name):
     return d if d.is_dir() else None
 
 
+# ---- โหมด recon: ดัก network (XHR/Fetch) เพื่อเก็บสเปก API ของ CRIMES ----
+def _recon_dir():
+    try:
+        import config as _cfg
+        d = Path(_cfg.DATA_DIR) / "recon"
+    except Exception:
+        d = USER_DATA_DIR / "recon"
+    d.mkdir(parents=True, exist_ok=True)
+    return d
+
+
+def save_recon(entries, account="", keep=15):
+    """เขียนผลดัก network (recon API) เป็นไฟล์ JSON เดียว — คืน Path (เก็บล่าสุด ~keep ไฟล์)"""
+    d = _recon_dir()
+    try:
+        files = sorted(d.glob("recon_*.json"), key=lambda p: p.name)
+        for f in files[:max(0, len(files) - keep + 1)]:
+            try:
+                f.unlink()
+            except OSError:
+                pass
+    except Exception:
+        pass
+    name = "recon_" + time.strftime("%Y%m%d-%H%M%S") + ".json"
+    path = d / name
+    payload = {"account": account, "captured": time.strftime("%Y-%m-%d %H:%M:%S"),
+               "count": len(entries), "entries": entries}
+    path.write_text(json.dumps(payload, ensure_ascii=False, indent=2), encoding="utf-8")
+    return path
+
+
+def recon_path(name):
+    """คืน path ไฟล์ recon ถ้าชื่อถูกต้องและมีอยู่จริง (กัน path traversal)"""
+    if not re.match(r"^recon_[0-9]{8}-[0-9]{6}\.json$", name or ""):
+        return None
+    p = _recon_dir() / name
+    return p if p.is_file() else None
+
+
 def _find_id_input_selector(page):
     """หา selector ของช่องกรอกเลขบัตรบนหน้าค้นหา — คืน selector หรือ None ถ้าไม่พบ
     (None = หน้าเว็บ CRIMES เปลี่ยน DOM ไปแล้ว ไม่มีช่องกรอกเลขบัตรตามที่คาด)"""
