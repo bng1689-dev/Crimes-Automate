@@ -71,6 +71,31 @@
     <!-- แจ้งเตือนเมื่อบันทึกผลลงไฟล์ไม่สำเร็จ / บันทึกไปไฟล์สำรอง -->
     <div id="saveAlert" class="hidden"></div>
 
+    <!-- โหมดกรอกมือ (ช่องทางสำรอง): กรอกผลของแถวปัจจุบัน -->
+    <div id="manualPanel" class="hidden manual-panel">
+      <div class="mp-head">✍️ กรอกผลด้วยมือ (ช่องทางสำรอง) — แถวที่ <span id="mpRow">-</span> · ค้นเฉพาะสถานะ <b>ผู้ต้องหา</b></div>
+      <div class="mp-crit">
+        <span class="mp-crit-label">ค้นจาก:</span>
+        <label class="chk"><input type="checkbox" id="mpUseId" checked> เลขบัตรประชาชน/คนต่างด้าว</label>
+        <label class="chk"><input type="checkbox" id="mpUseName"> ชื่อ-นามสกุล</label>
+      </div>
+      <div class="mp-fields">
+        <label>เลขบัตรประชาชน/คนต่างด้าว <input id="mpId" type="text" autocomplete="off"></label>
+        <label>ชื่อ <input id="mpFirst" type="text" autocomplete="off"></label>
+        <label>นามสกุล <input id="mpLast" type="text" autocomplete="off"></label>
+      </div>
+      <div id="mpSuggest" class="mp-suggest hidden"></div>
+      <div class="mp-cases-h">รายการคดี — คัดลอกข้อความจากกล่อง "ข้อหา" + ปีจากหมายเลขคดี</div>
+      <div id="mpCases"></div>
+      <button class="btn-ghost mp-addcase" id="mpAddCase" type="button">➕ เพิ่มคดี</button>
+      <div class="mp-preview">ผลที่จะบันทึกลงไฟล์: <span id="mpPreview">-</span></div>
+      <div class="mp-actions">
+        <button class="btn-primary" id="mpSave" type="button" style="width:auto;margin:0;padding:9px 20px">บันทึกผล ▶</button>
+        <button class="btn-ghost" id="mpNotfound" type="button">ไม่พบคดี</button>
+        <button class="btn-ghost" id="mpSkip" type="button">ข้าม</button>
+      </div>
+    </div>
+
     <!-- แจ้งเตือนมีเวอร์ชันใหม่ (ตรวจอัตโนมัติตอนเปิดแอป — กดอัปเดตเอง) -->
     <div id="updateNotify" class="hidden"></div>
 
@@ -290,6 +315,8 @@
                 <label>คอลัมน์เขียนผล <input id="cfgOut" maxlength="2" placeholder="อัตโนมัติ"></label>
                 <label>แถวเริ่ม <input id="cfgStart" type="number" min="1" placeholder="อัตโนมัติ"></label>
                 <label>แถวจบ <input id="cfgEnd" placeholder="สุดไฟล์" type="number" min="1"></label>
+                <label>คอลัมน์ชื่อ <input id="cfgName" maxlength="2" placeholder="อัตโนมัติ" title="ใช้เติมช่องค้นในโหมดกรอกมือ"></label>
+                <label>คอลัมน์นามสกุล <input id="cfgSurname" maxlength="2" placeholder="อัตโนมัติ" title="ใช้เติมช่องค้นในโหมดกรอกมือ"></label>
                 <label class="chk"><input id="cfgNoYear" type="checkbox"> ไม่ใส่ปี</label>
               </div>
             </details>
@@ -308,8 +335,41 @@
           <label class="remember-row" style="margin-top:10px" title="ระบบจะหยุดรอให้กด 'ทำขั้นต่อไป' ทีละสเต็ป เพื่อดูจุดที่ผิดพลาด">
             <input id="cfgStepMode" type="checkbox"> <span>🔎 โหมดทีละขั้น (Step-by-step) — เดินทีละสเต็ปเพื่อดูจุดที่ผิดพลาด</span>
           </label>
+          <div class="remember-row" style="margin-top:10px;display:block" title="เลือกช่องทางสืบค้น — สลับไปช่องทางสำรองได้เมื่อช่องทางหลักใช้ไม่ได้">
+            <div style="font-size:12.5px;color:var(--mut);margin-bottom:6px">🔀 ช่องทางค้นหา</div>
+            <select id="cfgChannel" class="field-sm" style="width:100%">
+              <option value="auto">อัตโนมัติ — เว็บหลัก (bdasearch)</option>
+              <option value="ssl">อัตโนมัติ — เว็บสำรอง (ssl.crimespolice.com)</option>
+              <option value="manual">กรอกมือ (สำรอง) — ค้นเองแล้วกรอกผล</option>
+            </select>
+            <label class="chk hidden" id="cfgSslNameRow" style="margin-top:8px;display:none">
+              <input id="cfgSslName" type="checkbox"> ค้นด้วยชื่อ-นามสกุลด้วย (ถ้ามีคอลัมน์ในไฟล์)
+            </label>
+          </div>
         </div>
       </div>
+
+      <!-- 🛰️ ดัก network (recon API) — เครื่องมือสำหรับผู้พัฒนา: เก็บสเปก endpoint JSON ของ CRIMES
+           เพื่อทำช่องทางค้นแบบ API (ทน DOM เปลี่ยน) — ไม่เกี่ยวกับการค้นปกติ -->
+      <div class="card">
+        <div class="card-h">🛰️ ดัก network (recon API — สำหรับผู้พัฒนา)</div>
+        <p class="muted" style="font-size:12.5px;margin:6px 0 12px;line-height:1.7">
+          เก็บสเปก API เบื้องหลังของเว็บ CRIMES เพื่อนำไปทำ<b>ช่องทางค้นแบบ API</b> (ทนเว็บเปลี่ยนหน้าตา) —
+          กด <b>เริ่มดัก</b> แล้ว<b>ล็อกอิน + ค้นเลขทดสอบ 1 ครั้ง</b>ในเบราว์เซอร์ที่เปิดขึ้น จากนั้นกด
+          <b>หยุด</b> แล้ว<b>ดาวน์โหลดไฟล์</b>ส่งให้ผู้พัฒนา · 🔒 cookie/token ถูกปิดบังอัตโนมัติในไฟล์
+        </p>
+        <div class="row-actions" style="align-items:center;flex-wrap:wrap;gap:8px">
+          <select id="reconSite" class="field-sm" style="width:auto">
+            <option value="ssl">เว็บสำรอง (ssl.crimespolice.com)</option>
+            <option value="bdasearch">เว็บหลัก (bdasearch)</option>
+          </select>
+          <button class="btn-primary" id="btnReconStart" style="width:auto;margin:0;padding:9px 16px">🛰️ เริ่มดัก network</button>
+          <button class="btn-danger hidden" id="btnReconStop" style="width:auto;margin:0;padding:9px 16px">■ หยุด + บันทึก</button>
+          <button class="btn-ghost hidden" id="btnReconDownload">⤓ ดาวน์โหลดไฟล์ recon</button>
+          <span id="reconCount" class="muted" style="font-size:12.5px"></span>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-h">บันทึกการทำงาน (สด)</div>
         <pre id="liveLog" class="log"></pre>

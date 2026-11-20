@@ -13,6 +13,7 @@ import zipfile
 from datetime import timedelta
 from functools import wraps
 from pathlib import Path
+from urllib.parse import urlparse
 
 from flask import Flask, jsonify, redirect, request, send_file, session
 from werkzeug.utils import secure_filename
@@ -291,6 +292,8 @@ def api_upload():
     # ลำดับความสำคัญของคอลัมน์:  ระบุเอง(manual) > รูปแบบที่จำไว้(learned) > ตรวจจับ(detected)
     manual_id = (request.form.get("id_col") or "").strip().upper()
     manual_out = (request.form.get("out_col") or "").strip().upper()
+    manual_name_col = (request.form.get("name_col") or "").strip().upper()
+    manual_surname_col = (request.form.get("surname_col") or "").strip().upper()
     sr_form = request.form.get("start_row")
     er = request.form.get("end_row")
 
@@ -361,6 +364,22 @@ def api_upload():
             job["end_row"] = int(er)
         except ValueError:
             pass
+
+    # คอลัมน์ชื่อ/นามสกุล (ไม่บังคับ) — ไว้เติมช่องค้นในโหมดกรอกมือ (ช่องทางสำรอง)
+    name_col = manual_name_col or (detected.get("name_col") if detected else "") or ""
+    surname_col = manual_surname_col or (detected.get("surname_col") if detected else "") or ""
+    # ตรวจจากหัวตารางเสมอ (รวมกรณี learned format ที่ไม่ได้เรียก detect_columns → detected เป็น None)
+    if (not name_col or not surname_col) and headers:
+        try:
+            n2, s2 = engine.pick_name_cols_by_letter(headers)
+            name_col = name_col or (n2 or "")
+            surname_col = surname_col or (s2 or "")
+        except Exception:
+            pass
+    if name_col:
+        job["name_col"] = name_col
+    if surname_col:
+        job["surname_col"] = surname_col
 
     # เรียนรู้/จดจำรูปแบบไฟล์นี้ไว้ (ทั้งจากการตรวจจับอัตโนมัติและการที่ผู้ใช้ระบุเอง)
     if signature:
@@ -441,10 +460,17 @@ def api_run_start():
     manager.current_user_id = session.get("user_id", 0)
     speed = auth.load_config().get("search_speed", engine.DEFAULT_SPEED)
     step_mode = bool(data.get("step_mode"))
+    # ช่องทางค้น: auto = เว็บหลัก bdasearch (ดีฟอลต์) · ssl = เว็บสำรอง ssl.crimespolice.com
+    # (อัตโนมัติ) · manual = กรอกมือ (ช่องทางสำรอง)
+    channel = (data.get("channel") or "auto").strip().lower()
+    if channel not in ("auto", "ssl", "manual"):
+        channel = "auto"
+    ssl_use_name = bool(data.get("ssl_use_name"))   # ช่องทาง ssl: ค้นด้วยชื่อ-นามสกุลด้วย
     # บันทึกสเต็ป: ถ้าไม่ส่ง record มา ให้ตามค่า step_mode (โหมดทีละขั้น=บันทึกอัตโนมัติ)
     record = data.get("record")
     record = bool(record) if record is not None else None
-    ok, msg = manager.start(jobs, account, speed=speed, step_mode=step_mode, record=record)
+    ok, msg = manager.start(jobs, account, speed=speed, step_mode=step_mode,
+                            record=record, channel=channel, ssl_use_name=ssl_use_name)
     return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
 
 
@@ -468,6 +494,45 @@ def api_run_step():
 def api_run_auto():
     """สลับจากโหมดทีละขั้นเป็นอัตโนมัติ (เดินต่อเองจนจบ)"""
     manager.set_auto()
+    return jsonify({"ok": True})
+
+
+def _manual_owner_ok():
+    """เฉพาะเจ้าของรอบกรอกมือปัจจุบัน + ต้องกำลังรอกรอกอยู่จริง จึงโต้ตอบได้
+    (manager เป็น singleton ทั้งเครื่อง — กันสมาชิกคนอื่นเขียนผลลงงานของเจ้าของรอบ)"""
+    return bool(manager.awaiting_manual
+                and manager.current_user_id
+                and session.get("user_id") == manager.current_user_id)
+
+
+@app.route("/api/run/manual", methods=["POST"])
+@login_required
+def api_run_manual():
+    """ช่องทางสำรอง (กรอกมือ): บันทึกผลของแถวปัจจุบันตามที่ผู้ใช้กรอก
+    body = {"cases": [{"charge": str, "year": str?, "case_no": str?}, ...]}"""
+    if not _manual_owner_ok():
+        return jsonify({"error": "ไม่มีสิทธิ์ หรือไม่มีรายการที่กำลังรอกรอก"}), 403
+    manager.submit_manual(request.json or {})
+    return jsonify({"ok": True})
+
+
+@app.route("/api/run/manual-notfound", methods=["POST"])
+@login_required
+def api_run_manual_notfound():
+    """ช่องทางสำรอง: ทำเครื่องหมาย 'ไม่พบคดี' ให้แถวปัจจุบัน"""
+    if not _manual_owner_ok():
+        return jsonify({"error": "ไม่มีสิทธิ์ หรือไม่มีรายการที่กำลังรอกรอก"}), 403
+    manager.manual_notfound()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/run/manual-skip", methods=["POST"])
+@login_required
+def api_run_manual_skip():
+    """ช่องทางสำรอง: ข้ามแถวปัจจุบัน (ไม่เขียนผล)"""
+    if not _manual_owner_ok():
+        return jsonify({"error": "ไม่มีสิทธิ์ หรือไม่มีรายการที่กำลังรอกรอก"}), 403
+    manager.manual_skip()
     return jsonify({"ok": True})
 
 
@@ -520,10 +585,65 @@ def api_run_reset():
     return jsonify({"ok": True, "uploads_removed": removed})
 
 
+# ---------------- API: โหมด recon (ดัก network เพื่อเก็บสเปก API ของ CRIMES) ----------------
+# เว็บที่อนุญาตให้ดัก — ทั้งคู่อยู่โดเมน crimespolice.com (เว็บทางการของ CRIMES)
+_RECON_URLS = {"ssl": engine.SSL_SEARCH_URL, "bdasearch": engine.SEARCH_URL}
+
+
+def _recon_domain_ok(url):
+    """อนุญาตเฉพาะโดเมน crimespolice.com (กันเผลอสั่งเปิด/ดักโดเมนอื่น)"""
+    try:
+        host = (urlparse(url).hostname or "").lower()
+    except Exception:
+        return False
+    return host == "crimespolice.com" or host.endswith(".crimespolice.com")
+
+
+@app.route("/api/recon/start", methods=["POST"])
+@login_required
+def api_recon_start():
+    """เปิดเบราว์เซอร์ + ดัก XHR/Fetch ระหว่างผู้ใช้ล็อกอิน+ค้นเอง เพื่อเก็บสเปก API
+    body = {"site": "ssl"|"bdasearch"}"""
+    data = request.json or {}
+    site = (data.get("site") or "ssl").strip().lower()
+    url = _RECON_URLS.get(site)
+    if not url or not _recon_domain_ok(url):
+        return jsonify({"error": "เว็บไม่ถูกต้อง (รองรับเฉพาะ ssl / bdasearch)"}), 400
+    manager.current_user_id = session.get("user_id", 0)
+    account = (auth.load_config().get("account") or "").strip()
+    ok, msg = manager.start_recon(url, account)
+    return jsonify({"ok": ok, "message": msg}), (200 if ok else 409)
+
+
+@app.route("/api/recon/stop", methods=["POST"])
+@login_required
+def api_recon_stop():
+    """หยุดดัก network — เขียนไฟล์ JSON + ปิดเบราว์เซอร์"""
+    manager.stop_recon()
+    return jsonify({"ok": True})
+
+
+@app.route("/api/recon/download-last")
+@login_required
+def api_recon_download_last():
+    """ดาวน์โหลดไฟล์ recon ล่าสุด (ผู้เก็บดาวน์โหลดเองได้ — ไม่บังคับ Super Admin)"""
+    p = engine.recon_path(manager.last_recon)
+    if not p:
+        return jsonify({"error": "ยังไม่มีไฟล์ recon — เริ่มดัก network แล้วกดหยุดก่อน"}), 404
+    _audit("download_recon", f"name={manager.last_recon}")
+    return send_file(p, as_attachment=True, download_name=manager.last_recon)
+
+
 @app.route("/api/status")
 @login_required
 def api_status():
-    return jsonify(manager.status())
+    st = manager.status()
+    # ปิดบังข้อมูลอ่อนไหวของรอบกรอกมือ ให้เห็นเฉพาะเจ้าของรอบ (manager เป็น singleton ทั้งเครื่อง)
+    if st.get("awaiting_manual") and session.get("user_id") != manager.current_user_id:
+        st["manual_national_id"] = db.mask_id(st.get("manual_national_id", ""))
+        st["manual_name"] = ""
+        st["manual_suggestion"] = ""
+    return jsonify(st)
 
 
 # ---------------- API: analytics ----------------

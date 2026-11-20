@@ -302,6 +302,37 @@ th{border-bottom:1px solid rgba(0,229,255,.18)}
 .brand-mark{animation:markGlow 4.5s ease-in-out infinite}
 input[type=checkbox]{accent-color:var(--acc)}
 
+/* ---------- โหมดกรอกมือ (ช่องทางสำรอง) ---------- */
+.manual-panel{background:var(--panel);border:1px solid var(--acc3);border-left:4px solid var(--acc2);
+  border-radius:var(--radius);padding:16px 18px;margin-bottom:16px;box-shadow:var(--shadow)}
+.mp-head{font-weight:700;font-size:15px;margin-bottom:12px;color:var(--txt)}
+.mp-crit{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-bottom:12px;
+  padding-bottom:12px;border-bottom:1px dashed var(--line)}
+.mp-crit-label{color:var(--mut);font-size:13px}
+.mp-crit .chk,.mp-fields .chk{display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
+.mp-fields{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:10px;margin-bottom:12px}
+.mp-fields label{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--mut)}
+.mp-fields input{background:var(--bg2);border:1px solid var(--line);color:var(--txt);
+  padding:9px 11px;border-radius:9px;font-size:14px;outline:none;transition:.15s}
+.mp-fields input:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(0,229,255,.15)}
+.mp-suggest{background:rgba(0,229,255,.08);border:1px solid rgba(0,229,255,.3);color:var(--txt);
+  padding:9px 12px;border-radius:9px;margin-bottom:12px;font-size:12.5px;line-height:1.7}
+.mp-cases-h{font-size:13px;color:var(--mut);margin-bottom:8px}
+.mp-case{display:grid;grid-template-columns:1fr 110px 150px 34px;gap:8px;margin-bottom:8px;align-items:start}
+.mp-case textarea,.mp-case input{background:var(--bg2);border:1px solid var(--line);color:var(--txt);
+  padding:9px 11px;border-radius:9px;font-size:13.5px;outline:none;resize:vertical;font-family:inherit}
+.mp-case textarea{min-height:42px}
+.mp-case textarea:focus,.mp-case input:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(0,229,255,.15)}
+.mp-delcase{background:rgba(255,77,109,.14);border:1px solid rgba(255,77,109,.35);color:var(--red);
+  border-radius:9px;cursor:pointer;font-size:15px;height:42px}
+.mp-delcase:hover{background:rgba(255,77,109,.24)}
+.mp-addcase{margin:2px 0 12px;width:auto;padding:8px 16px}
+.mp-preview{background:var(--bg2);border:1px solid var(--line);border-radius:9px;padding:10px 12px;
+  margin-bottom:14px;font-size:13px;line-height:1.7;color:var(--txt);word-break:break-word}
+.mp-preview span{color:var(--acc4)}
+.mp-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+@media (max-width:720px){.mp-fields{grid-template-columns:1fr}.mp-case{grid-template-columns:1fr 1fr}}
+
 </style>
 </head>
 <body>
@@ -429,6 +460,31 @@ input[type=checkbox]{accent-color:var(--acc)}
 
     <!-- แจ้งเตือนเมื่อบันทึกผลลงไฟล์ไม่สำเร็จ / บันทึกไปไฟล์สำรอง -->
     <div id="saveAlert" class="hidden"></div>
+
+    <!-- โหมดกรอกมือ (ช่องทางสำรอง): กรอกผลของแถวปัจจุบัน -->
+    <div id="manualPanel" class="hidden manual-panel">
+      <div class="mp-head">✍️ กรอกผลด้วยมือ (ช่องทางสำรอง) — แถวที่ <span id="mpRow">-</span> · ค้นเฉพาะสถานะ <b>ผู้ต้องหา</b></div>
+      <div class="mp-crit">
+        <span class="mp-crit-label">ค้นจาก:</span>
+        <label class="chk"><input type="checkbox" id="mpUseId" checked> เลขบัตรประชาชน/คนต่างด้าว</label>
+        <label class="chk"><input type="checkbox" id="mpUseName"> ชื่อ-นามสกุล</label>
+      </div>
+      <div class="mp-fields">
+        <label>เลขบัตรประชาชน/คนต่างด้าว <input id="mpId" type="text" autocomplete="off"></label>
+        <label>ชื่อ <input id="mpFirst" type="text" autocomplete="off"></label>
+        <label>นามสกุล <input id="mpLast" type="text" autocomplete="off"></label>
+      </div>
+      <div id="mpSuggest" class="mp-suggest hidden"></div>
+      <div class="mp-cases-h">รายการคดี — คัดลอกข้อความจากกล่อง "ข้อหา" + ปีจากหมายเลขคดี</div>
+      <div id="mpCases"></div>
+      <button class="btn-ghost mp-addcase" id="mpAddCase" type="button">➕ เพิ่มคดี</button>
+      <div class="mp-preview">ผลที่จะบันทึกลงไฟล์: <span id="mpPreview">-</span></div>
+      <div class="mp-actions">
+        <button class="btn-primary" id="mpSave" type="button" style="width:auto;margin:0;padding:9px 20px">บันทึกผล ▶</button>
+        <button class="btn-ghost" id="mpNotfound" type="button">ไม่พบคดี</button>
+        <button class="btn-ghost" id="mpSkip" type="button">ข้าม</button>
+      </div>
+    </div>
 
     <!-- แจ้งเตือนมีเวอร์ชันใหม่ (ตรวจอัตโนมัติตอนเปิดแอป — กดอัปเดตเอง) -->
     <div id="updateNotify" class="hidden"></div>
@@ -649,6 +705,8 @@ input[type=checkbox]{accent-color:var(--acc)}
                 <label>คอลัมน์เขียนผล <input id="cfgOut" maxlength="2" placeholder="อัตโนมัติ"></label>
                 <label>แถวเริ่ม <input id="cfgStart" type="number" min="1" placeholder="อัตโนมัติ"></label>
                 <label>แถวจบ <input id="cfgEnd" placeholder="สุดไฟล์" type="number" min="1"></label>
+                <label>คอลัมน์ชื่อ <input id="cfgName" maxlength="2" placeholder="อัตโนมัติ" title="ใช้เติมช่องค้นในโหมดกรอกมือ"></label>
+                <label>คอลัมน์นามสกุล <input id="cfgSurname" maxlength="2" placeholder="อัตโนมัติ" title="ใช้เติมช่องค้นในโหมดกรอกมือ"></label>
                 <label class="chk"><input id="cfgNoYear" type="checkbox"> ไม่ใส่ปี</label>
               </div>
             </details>
@@ -667,8 +725,41 @@ input[type=checkbox]{accent-color:var(--acc)}
           <label class="remember-row" style="margin-top:10px" title="ระบบจะหยุดรอให้กด 'ทำขั้นต่อไป' ทีละสเต็ป เพื่อดูจุดที่ผิดพลาด">
             <input id="cfgStepMode" type="checkbox"> <span>🔎 โหมดทีละขั้น (Step-by-step) — เดินทีละสเต็ปเพื่อดูจุดที่ผิดพลาด</span>
           </label>
+          <div class="remember-row" style="margin-top:10px;display:block" title="เลือกช่องทางสืบค้น — สลับไปช่องทางสำรองได้เมื่อช่องทางหลักใช้ไม่ได้">
+            <div style="font-size:12.5px;color:var(--mut);margin-bottom:6px">🔀 ช่องทางค้นหา</div>
+            <select id="cfgChannel" class="field-sm" style="width:100%">
+              <option value="auto">อัตโนมัติ — เว็บหลัก (bdasearch)</option>
+              <option value="ssl">อัตโนมัติ — เว็บสำรอง (ssl.crimespolice.com)</option>
+              <option value="manual">กรอกมือ (สำรอง) — ค้นเองแล้วกรอกผล</option>
+            </select>
+            <label class="chk hidden" id="cfgSslNameRow" style="margin-top:8px;display:none">
+              <input id="cfgSslName" type="checkbox"> ค้นด้วยชื่อ-นามสกุลด้วย (ถ้ามีคอลัมน์ในไฟล์)
+            </label>
+          </div>
         </div>
       </div>
+
+      <!-- 🛰️ ดัก network (recon API) — เครื่องมือสำหรับผู้พัฒนา: เก็บสเปก endpoint JSON ของ CRIMES
+           เพื่อทำช่องทางค้นแบบ API (ทน DOM เปลี่ยน) — ไม่เกี่ยวกับการค้นปกติ -->
+      <div class="card">
+        <div class="card-h">🛰️ ดัก network (recon API — สำหรับผู้พัฒนา)</div>
+        <p class="muted" style="font-size:12.5px;margin:6px 0 12px;line-height:1.7">
+          เก็บสเปก API เบื้องหลังของเว็บ CRIMES เพื่อนำไปทำ<b>ช่องทางค้นแบบ API</b> (ทนเว็บเปลี่ยนหน้าตา) —
+          กด <b>เริ่มดัก</b> แล้ว<b>ล็อกอิน + ค้นเลขทดสอบ 1 ครั้ง</b>ในเบราว์เซอร์ที่เปิดขึ้น จากนั้นกด
+          <b>หยุด</b> แล้ว<b>ดาวน์โหลดไฟล์</b>ส่งให้ผู้พัฒนา · 🔒 cookie/token ถูกปิดบังอัตโนมัติในไฟล์
+        </p>
+        <div class="row-actions" style="align-items:center;flex-wrap:wrap;gap:8px">
+          <select id="reconSite" class="field-sm" style="width:auto">
+            <option value="ssl">เว็บสำรอง (ssl.crimespolice.com)</option>
+            <option value="bdasearch">เว็บหลัก (bdasearch)</option>
+          </select>
+          <button class="btn-primary" id="btnReconStart" style="width:auto;margin:0;padding:9px 16px">🛰️ เริ่มดัก network</button>
+          <button class="btn-danger hidden" id="btnReconStop" style="width:auto;margin:0;padding:9px 16px">■ หยุด + บันทึก</button>
+          <button class="btn-ghost hidden" id="btnReconDownload">⤓ ดาวน์โหลดไฟล์ recon</button>
+          <span id="reconCount" class="muted" style="font-size:12.5px"></span>
+        </div>
+      </div>
+
       <div class="card">
         <div class="card-h">บันทึกการทำงาน (สด)</div>
         <pre id="liveLog" class="log"></pre>
@@ -1127,6 +1218,10 @@ function uploadFile(file){
   const outOverride = ($("#cfgOut").value||"").trim();
   if(idOverride) fd.append("id_col", idOverride);      // เว้นว่าง = ตรวจอัตโนมัติที่ฝั่งเซิร์ฟเวอร์
   if(outOverride) fd.append("out_col", outOverride);
+  const nameOverride = ($("#cfgName") && $("#cfgName").value || "").trim();
+  const surnameOverride = ($("#cfgSurname") && $("#cfgSurname").value || "").trim();
+  if(nameOverride) fd.append("name_col", nameOverride);       // ไว้เติมช่องค้นในโหมดกรอกมือ
+  if(surnameOverride) fd.append("surname_col", surnameOverride);
   fd.append("no_year", $("#cfgNoYear").checked?"true":"false");
   if($("#cfgStart").value) fd.append("start_row",$("#cfgStart").value);
   if($("#cfgEnd").value) fd.append("end_row",$("#cfgEnd").value);
@@ -1177,8 +1272,13 @@ let runStarted = false;   // กดเริ่มค้นหาไปแล้
 $("#btnStart").onclick = async()=>{
   if($("#btnStart").disabled) return;
   $("#btnStart").disabled = true;   // ปิดปุ่มทันทีที่กด (กันกดซ้ำ + ขึ้นสีเทา)
+  const channel = ($("#cfgChannel") && $("#cfgChannel").value) || "auto";
+  const manual = channel === "manual";
   const r = await api("/api/run/start",{method:"POST",headers:{"Content-Type":"application/json"},
-    body:JSON.stringify({account:$("#acctInput").value, step_mode:$("#cfgStepMode").checked})});
+    body:JSON.stringify({account:$("#acctInput").value,
+                         step_mode:$("#cfgStepMode").checked && !manual,
+                         channel: channel,
+                         ssl_use_name: channel==="ssl" && !!($("#cfgSslName") && $("#cfgSslName").checked)})});
   if(r && r.error){
     alert(r.error);
     $("#btnStart").disabled = false;   // เริ่มไม่สำเร็จ → เปิดปุ่มคืน
@@ -1187,12 +1287,161 @@ $("#btnStart").onclick = async()=>{
   runStarted = true;   // เริ่มงานแล้ว — ค้างสีเทาจนกว่าจะเพิ่มไฟล์ใหม่/เริ่มรอบใหม่
 };
 
+// ตัวเลือกช่องทาง: แสดงตัวเลือก 'ค้นด้วยชื่อ' เฉพาะ ssl + ปิดโหมดทีละขั้นเมื่อเลือกกรอกมือ
+function onChannelChange(){
+  const ch = ($("#cfgChannel") && $("#cfgChannel").value) || "auto";
+  const sslRow = $("#cfgSslNameRow");
+  if(sslRow){ sslRow.classList.toggle("hidden", ch!=="ssl"); sslRow.style.display = (ch==="ssl")?"":"none"; }
+  if($("#cfgStepMode")){
+    if(ch==="manual") $("#cfgStepMode").checked = false;
+    $("#cfgStepMode").disabled = (ch==="manual");
+  }
+}
+$("#cfgChannel") && ($("#cfgChannel").onchange = onChannelChange);
+
+/* ---------- 🛰️ recon: ดัก network เพื่อเก็บสเปก API (เครื่องมือผู้พัฒนา) ---------- */
+$("#btnReconStart") && ($("#btnReconStart").onclick = async ()=>{
+  if($("#btnReconStart").disabled) return;
+  const site = ($("#reconSite") && $("#reconSite").value) || "ssl";
+  $("#btnReconStart").disabled = true;
+  const r = await api("/api/recon/start",{method:"POST",headers:{"Content-Type":"application/json"},
+    body:JSON.stringify({site})});
+  if(r && r.error){ alert(r.error); $("#btnReconStart").disabled = false; }
+  else if(r && r.ok===false){ alert(r.message||"เริ่มดัก network ไม่สำเร็จ"); $("#btnReconStart").disabled = false; }
+  // สำเร็จ → ปล่อยให้ poll/updateReconCard สลับปุ่มเป็น 'หยุด' เอง
+});
+$("#btnReconStop") && ($("#btnReconStop").onclick = async ()=>{
+  $("#btnReconStop").disabled = true;
+  await api("/api/recon/stop",{method:"POST"});
+  $("#btnReconStop").disabled = false;
+});
+$("#btnReconDownload") && ($("#btnReconDownload").onclick = ()=>{
+  location.href = "/api/recon/download-last";
+});
+function updateReconCard(s){
+  const start = $("#btnReconStart");
+  if(!start) return;
+  const stop = $("#btnReconStop"), dl = $("#btnReconDownload"), cnt = $("#reconCount");
+  const isRecon = s.state === "recon";
+  const busyOther = ["launching","awaiting_login","running"].includes(s.state);
+  start.classList.toggle("hidden", isRecon);
+  start.disabled = busyOther;                       // มีงานค้นปกติอยู่ → กันเริ่ม recon ชนกัน
+  stop.classList.toggle("hidden", !isRecon);
+  dl.classList.toggle("hidden", !s.last_recon);     // มีไฟล์ให้โหลดเมื่อดักเสร็จแล้ว
+  if(isRecon) cnt.textContent = `ดักได้ ${fmtNum(s.recon_captured||0)} รายการ`;
+  else if(s.last_recon) cnt.textContent = `ไฟล์ล่าสุด: ${s.last_recon} · ${fmtNum(s.recon_captured||0)} รายการ`;
+  else cnt.textContent = "";
+}
+
 /* ---------- run control ---------- */
 $("#btnConfirmLogin").onclick = ()=>api("/api/run/confirm-login",{method:"POST"});
 $("#btnStop").onclick = ()=>{ if(confirm("หยุดการทำงาน?")) api("/api/run/stop",{method:"POST"}); };
 $("#btnNextStep").onclick = ()=>api("/api/run/step",{method:"POST"});
 $("#btnAutoMode").onclick = ()=>api("/api/run/auto",{method:"POST"});
 $("#btnCloseBrowser").onclick = ()=>api("/api/run/close-browser",{method:"POST"});
+
+/* ---------- โหมดกรอกมือ (ช่องทางสำรอง) ---------- */
+function mpCaseRow(c){
+  c = c || {};
+  const d = document.createElement("div");
+  d.className = "mp-case";
+  d.innerHTML =
+    '<textarea class="mpCharge" placeholder="ข้อหา (คัดลอกจากกล่อง ข้อหา)"></textarea>'
+    + '<input class="mpYear" inputmode="numeric" placeholder="ปี พ.ศ.">'
+    + '<input class="mpCaseNo" placeholder="เลขคดี (ไม่บังคับ)">'
+    + '<button class="mp-delcase" type="button" title="ลบคดีนี้">✕</button>';
+  d.querySelector(".mpCharge").value = c.charge || "";
+  d.querySelector(".mpYear").value = c.year || "";
+  d.querySelector(".mpCaseNo").value = c.case_no || "";
+  d.querySelector(".mp-delcase").onclick = ()=>{
+    d.remove();
+    if(!$("#mpCases").children.length) addManualCase();
+    updateManualPreview();
+  };
+  d.querySelectorAll("textarea,input").forEach(el=> el.addEventListener("input", updateManualPreview));
+  return d;
+}
+function addManualCase(c){ $("#mpCases").appendChild(mpCaseRow(c)); }
+function setManualCases(list){
+  const box = $("#mpCases"); box.innerHTML = "";
+  (list && list.length ? list : [{}]).forEach(c=> box.appendChild(mpCaseRow(c)));
+  updateManualPreview();
+}
+function collectManualCases(){
+  const out = [];
+  $$("#mpCases .mp-case").forEach(row=>{
+    const charge = row.querySelector(".mpCharge").value.trim();
+    if(!charge) return;
+    out.push({charge, year: row.querySelector(".mpYear").value.trim(),
+              case_no: row.querySelector(".mpCaseNo").value.trim()});
+  });
+  return out;
+}
+function manualPreviewText(){
+  const cases = collectManualCases();
+  if(!cases.length) return "-";
+  return cases.map((c,i)=>{
+    const y = c.year || (c.case_no.match(/\/(\d{4})/)||[])[1] || "";
+    return "คดีที่" + (i+1) + " " + c.charge + (y ? (" ปี"+y) : "");
+  }).join("/ ");
+}
+function updateManualPreview(){ const el = $("#mpPreview"); if(el) el.textContent = manualPreviewText(); }
+function parseDetailToCases(detail){
+  const cases = [];
+  (detail || "").split("/").forEach(chunk=>{
+    const s = chunk.trim(); if(!s) return;
+    const m = s.match(/^คดีที่\s*\d+\s*(.*?)(?:\s*ปี\s*(\d{2,4}))?\s*$/);
+    if(m && (m[1] || m[2])) cases.push({charge:(m[1]||"").trim(), year:(m[2]||"").trim(), case_no:""});
+    else cases.push({charge:s, year:"", case_no:""});
+  });
+  return cases.length ? cases : [{}];
+}
+let manualKey = "";
+function initManualPanel(s){
+  $("#mpRow").textContent = s.row || "-";
+  $("#mpId").value = s.manual_national_id || "";
+  const nm = (s.manual_name || "").trim().split(/\s+/).filter(Boolean);
+  $("#mpFirst").value = nm[0] || "";
+  $("#mpLast").value = nm.slice(1).join(" ");
+  $("#mpUseName").checked = !!s.manual_name;
+  $("#mpUseId").checked = true;
+  const sg = $("#mpSuggest");
+  if(s.manual_suggestion){
+    sg.classList.remove("hidden");
+    sg.innerHTML = "💡 ผลเดิมที่เคยค้นพบ: <b>" + esc(s.manual_suggestion) + "</b> "
+      + '<button class="link" id="mpUseSuggest" type="button" style="background:none;border:none;padding:0">ใช้ผลนี้</button>';
+    $("#mpUseSuggest").onclick = ()=> setManualCases(parseDetailToCases(s.manual_suggestion));
+  } else { sg.classList.add("hidden"); sg.innerHTML = ""; }
+  setManualCases([{}]);
+}
+function updateManualPanel(s){
+  const mp = $("#manualPanel"); if(!mp) return;
+  if(s && s.awaiting_manual){
+    const key = (s.manual_national_id || "") + "|" + (s.row || 0);
+    if(key !== manualKey){ manualKey = key; initManualPanel(s); }
+    mp.classList.remove("hidden");
+  } else {
+    mp.classList.add("hidden");
+    manualKey = "";
+  }
+}
+async function mpSend(url, body){
+  manualKey = "";
+  $("#manualPanel").classList.add("hidden");   // ซ่อนทันที รอแถวถัดไปจาก poll
+  await api(url, body ? {method:"POST", headers:{"Content-Type":"application/json"}, body:JSON.stringify(body)}
+                     : {method:"POST"});
+}
+$("#mpAddCase") && ($("#mpAddCase").onclick = ()=> addManualCase());
+$("#mpSave") && ($("#mpSave").onclick = ()=>{
+  const cases = collectManualCases();
+  if(!cases.length){
+    if(!confirm("ยังไม่ได้กรอกข้อหา — บันทึกแถวนี้เป็น 'ไม่พบคดี'?")) return;
+    return mpSend("/api/run/manual-notfound");
+  }
+  mpSend("/api/run/manual", {cases});
+});
+$("#mpNotfound") && ($("#mpNotfound").onclick = ()=> mpSend("/api/run/manual-notfound"));
+$("#mpSkip") && ($("#mpSkip").onclick = ()=> mpSend("/api/run/manual-skip"));
 
 let lastState = "idle";
 let realtimeTick = 0;
@@ -1201,6 +1450,8 @@ async function poll(){
   if(s){
     updateBanner(s);
     updateSaveAlert(s);
+    updateManualPanel(s);
+    updateReconCard(s);
     if(["done","stopped","error"].includes(s.state) && lastState==="running"){
       loadDashboard();
       refreshQueueButtons();
@@ -1238,12 +1489,16 @@ function updateSaveAlert(s){
 }
 function updateBanner(s){
   const banner = $("#runBanner");
-  const busy = ["launching","awaiting_login","running"].includes(s.state);
+  const busy = ["launching","awaiting_login","running","recon"].includes(s.state);
   const visible = busy || s.browser_open || ["done","stopped","error"].includes(s.state);
   banner.classList.toggle("hidden", !visible);
   if(!visible){ return; }
-  const names = {launching:"กำลังเปิดเบราว์เซอร์",awaiting_login:"รอยืนยัน login",running:"กำลังค้นหา",done:"เสร็จสมบูรณ์",stopped:"หยุดแล้ว",error:"ผิดพลาด"};
-  $("#rbState").textContent = (names[s.state]||s.state) + (s.step_mode ? " · ทีละขั้น" : "")
+  const names = {launching:"กำลังเปิดเบราว์เซอร์",awaiting_login:"รอยืนยัน login",running:"กำลังค้นหา",recon:"🛰️ ดัก network (recon)",done:"เสร็จสมบูรณ์",stopped:"หยุดแล้ว",error:"ผิดพลาด"};
+  const chLabel = s.channel==="manual" ? " · ✍️ กรอกมือ (สำรอง)"
+                : s.channel==="ssl" ? " · 🔀 เว็บสำรอง (ssl)" : "";
+  $("#rbState").textContent = (names[s.state]||s.state)
+    + (s.state==="recon" ? ` · ดักได้ ${fmtNum(s.recon_captured||0)} รายการ` : chLabel)
+    + (s.step_mode ? " · ทีละขั้น" : "")
     + (s.recording ? ` · 🔴 บันทึก ${s.recording_steps||0} สเต็ป` : "");
   // โหมดทีละขั้น: เน้นแสดงขั้นปัจจุบัน
   if(s.awaiting_step && s.current_step){

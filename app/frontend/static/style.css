@@ -293,3 +293,34 @@ th{border-bottom:1px solid rgba(0,229,255,.18)}
 }
 .brand-mark{animation:markGlow 4.5s ease-in-out infinite}
 input[type=checkbox]{accent-color:var(--acc)}
+
+/* ---------- โหมดกรอกมือ (ช่องทางสำรอง) ---------- */
+.manual-panel{background:var(--panel);border:1px solid var(--acc3);border-left:4px solid var(--acc2);
+  border-radius:var(--radius);padding:16px 18px;margin-bottom:16px;box-shadow:var(--shadow)}
+.mp-head{font-weight:700;font-size:15px;margin-bottom:12px;color:var(--txt)}
+.mp-crit{display:flex;flex-wrap:wrap;align-items:center;gap:14px;margin-bottom:12px;
+  padding-bottom:12px;border-bottom:1px dashed var(--line)}
+.mp-crit-label{color:var(--mut);font-size:13px}
+.mp-crit .chk,.mp-fields .chk{display:inline-flex;align-items:center;gap:6px;font-size:13px;cursor:pointer}
+.mp-fields{display:grid;grid-template-columns:1.4fr 1fr 1fr;gap:10px;margin-bottom:12px}
+.mp-fields label{display:flex;flex-direction:column;gap:5px;font-size:12.5px;color:var(--mut)}
+.mp-fields input{background:var(--bg2);border:1px solid var(--line);color:var(--txt);
+  padding:9px 11px;border-radius:9px;font-size:14px;outline:none;transition:.15s}
+.mp-fields input:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(0,229,255,.15)}
+.mp-suggest{background:rgba(0,229,255,.08);border:1px solid rgba(0,229,255,.3);color:var(--txt);
+  padding:9px 12px;border-radius:9px;margin-bottom:12px;font-size:12.5px;line-height:1.7}
+.mp-cases-h{font-size:13px;color:var(--mut);margin-bottom:8px}
+.mp-case{display:grid;grid-template-columns:1fr 110px 150px 34px;gap:8px;margin-bottom:8px;align-items:start}
+.mp-case textarea,.mp-case input{background:var(--bg2);border:1px solid var(--line);color:var(--txt);
+  padding:9px 11px;border-radius:9px;font-size:13.5px;outline:none;resize:vertical;font-family:inherit}
+.mp-case textarea{min-height:42px}
+.mp-case textarea:focus,.mp-case input:focus{border-color:var(--acc);box-shadow:0 0 0 3px rgba(0,229,255,.15)}
+.mp-delcase{background:rgba(255,77,109,.14);border:1px solid rgba(255,77,109,.35);color:var(--red);
+  border-radius:9px;cursor:pointer;font-size:15px;height:42px}
+.mp-delcase:hover{background:rgba(255,77,109,.24)}
+.mp-addcase{margin:2px 0 12px;width:auto;padding:8px 16px}
+.mp-preview{background:var(--bg2);border:1px solid var(--line);border-radius:9px;padding:10px 12px;
+  margin-bottom:14px;font-size:13px;line-height:1.7;color:var(--txt);word-break:break-word}
+.mp-preview span{color:var(--acc4)}
+.mp-actions{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+@media (max-width:720px){.mp-fields{grid-template-columns:1fr}.mp-case{grid-template-columns:1fr 1fr}}
